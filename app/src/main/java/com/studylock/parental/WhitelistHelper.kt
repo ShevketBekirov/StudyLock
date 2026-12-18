@@ -1,0 +1,117 @@
+package com.studylock.parental
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.telecom.TelecomManager
+
+object WhitelistHelper {
+
+    @Volatile
+    var allowedTransitionUntil: Long = 0L
+
+    @Volatile
+    var parentBypassUntil: Long = 0L
+
+    fun markAllowedAppLaunched(durationMs: Long = 6_000L) {
+        allowedTransitionUntil = System.currentTimeMillis() + durationMs
+    }
+
+    fun isInAllowedTransition(): Boolean {
+        return System.currentTimeMillis() < allowedTransitionUntil
+    }
+
+    fun grantParentBypass(durationMs: Long = 120_000L) {
+        parentBypassUntil = System.currentTimeMillis() + durationMs
+    }
+
+    fun isParentBypassActive(): Boolean {
+        return System.currentTimeMillis() < parentBypassUntil
+    }
+
+    private val staticAllowedPackages = setOf(
+        "com.studylock.parental",
+        // WhatsApp
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        // Phone / Dialer / InCallUI / Contacts across OEMs (including Xiaomi/Poco HyperOS)
+        "com.android.dialer",
+        "com.google.android.dialer",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.android.incallui",
+        "com.android.server.telecom",
+        "com.android.phone",
+        "com.miui.dialer",
+        "com.miui.contacts",
+        "com.google.android.contacts",
+        "com.android.contacts",
+        "com.oneplus.dialer",
+        "com.coloros.dialer",
+        "com.oppo.dialer",
+        "com.vivo.dialer",
+        "com.huawei.contacts",
+        "com.android.emergency",
+        // System UI (status bar / incoming call heads-up)
+        "com.android.systemui"
+    )
+
+    // Protected system apps blocked even during 1-hour unlock so child cannot uninstall or disable StudyLock
+    val protectedAdminPackages = setOf(
+        "com.android.settings",
+        "com.miui.securitycenter",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.miui.packageinstaller"
+    )
+
+    fun getAllowedPackages(context: Context): Set<String> {
+        val allowed = staticAllowedPackages.toMutableSet()
+        try {
+            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            telecom?.defaultDialerPackage?.let { allowed.add(it) }
+        } catch (_: Exception) {
+        }
+
+        val intents = listOf(
+            Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_VIEW, Uri.parse("tel:123"))
+        )
+        for (intent in intents) {
+            try {
+                val resolved = context.packageManager.queryIntentActivities(
+                    intent,
+                    PackageManager.MATCH_ALL
+                )
+                for (info in resolved) {
+                    info.activityInfo?.packageName?.let { allowed.add(it) }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return allowed
+    }
+
+    fun isPackageAllowed(context: Context, packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return getAllowedPackages(context).contains(packageName)
+    }
+
+    fun isProtectedAdminPackage(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return protectedAdminPackages.contains(packageName)
+    }
+
+    fun findWhatsAppPackage(context: Context): String? {
+        val pm = context.packageManager
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                pm.getPackageInfo(pkg, 0)
+                return pkg
+            } catch (_: PackageManager.NameNotFoundException) {
+            }
+        }
+        return null
+    }
+}

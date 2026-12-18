@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">StudyLock</string>
+    <string name="accessibility_service_label">StudyLock — Мгновенная блокировка</string>
+    <string name="accessibility_service_description">Отслеживает переключение между приложениями для мгновенного показа экрана заданий, когда время разблокировки истекло (звонки и WhatsApp остаются доступны).</string>
+</resources>
