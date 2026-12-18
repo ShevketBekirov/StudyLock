@@ -16,10 +16,24 @@ object WhitelistHelper {
     var parentBypassUntil: Long = 0L
 
     @Volatile
-    var lastAccessibilityPackage: String? = null
+    var selfUpdateBypassUntil: Long = 0L
 
-    fun markAllowedAppLaunched(durationMs: Long = 8_000L) {
-        allowedTransitionUntil = System.currentTimeMillis() + durationMs
+    @Volatile
+    var selfUpdateLaunchUntil: Long = 0L
+
+    @Volatile
+    var realtimeForegroundPackage: String? = null
+
+    @Volatile
+    var realtimePackageTimestamp: Long = 0L
+
+    fun markAllowedAppLaunched(pkg: String? = null, durationMs: Long = 8_000L) {
+        val now = System.currentTimeMillis()
+        allowedTransitionUntil = now + durationMs
+        if (!pkg.isNullOrBlank()) {
+            realtimeForegroundPackage = pkg
+            realtimePackageTimestamp = now
+        }
     }
 
     fun isInAllowedTransition(): Boolean {
@@ -30,12 +44,52 @@ object WhitelistHelper {
         parentBypassUntil = System.currentTimeMillis() + durationMs
     }
 
+    fun clearParentBypass() {
+        parentBypassUntil = 0L
+    }
+
     fun isParentBypassActive(): Boolean {
         return System.currentTimeMillis() < parentBypassUntil
     }
 
-    private val staticAllowedPackages = setOf(
+    fun grantSelfUpdateBypass(durationMs: Long = 90_000L) {
+        val now = System.currentTimeMillis()
+        selfUpdateBypassUntil = now + durationMs
+        selfUpdateLaunchUntil = now + 8_000L
+    }
+
+    fun isSelfUpdateBypassActive(): Boolean {
+        return System.currentTimeMillis() < selfUpdateBypassUntil
+    }
+
+    fun isSelfUpdateLaunching(): Boolean {
+        return System.currentTimeMillis() < selfUpdateLaunchUntil
+    }
+
+    fun onForegroundPackageDetected(context: Context, pkg: String?) {
+        if (pkg.isNullOrBlank()) return
+        if (isTransientSystemPackage(context, pkg)) return
+        realtimeForegroundPackage = pkg
+        realtimePackageTimestamp = System.currentTimeMillis()
+    }
+
+    // Transient system overlays / keyboards that must NOT overwrite which app is currently open
+    private val staticTransientPackages = setOf(
         "com.studylock.parental",
+        "com.android.systemui",
+        "com.miui.systemui",
+        "com.google.android.inputmethod.latin",
+        "com.miui.inputmethod",
+        "com.sohu.inputmethod.sogou.xiaomi",
+        "com.iflytek.inputmethod.miui",
+        "com.baidu.input_mi",
+        "com.samsung.android.honeyboard",
+        "com.touchtype.swiftkey",
+        "android"
+    )
+
+    // ONLY Calls/Dialer and WhatsApp are allowed when phone is locked
+    private val staticAllowedDuringLockPackages = setOf(
         // WhatsApp
         "com.whatsapp",
         "com.whatsapp.w4b",
@@ -56,45 +110,52 @@ object WhitelistHelper {
         "com.oppo.dialer",
         "com.vivo.dialer",
         "com.huawei.contacts",
-        "com.android.emergency",
-        // System UI, keyboards, permission dialogs (so typing/calling/permissions inside WhatsApp/Dialer never kick out)
-        "com.android.systemui",
-        "com.miui.systemui",
-        "com.lbe.security.miui",
-        "com.google.android.permissioncontroller",
-        "com.android.permissioncontroller",
-        "com.google.android.inputmethod.latin",
-        "com.miui.inputmethod",
-        "com.sohu.inputmethod.sogou.xiaomi",
-        "com.iflytek.inputmethod.miui",
-        "com.baidu.input_mi",
-        "com.google.android.gms"
+        "com.android.emergency"
     )
 
-    // Protected system apps blocked even during 1-hour unlock so child cannot uninstall or disable StudyLock
-    val protectedAdminPackages = setOf(
-        "com.android.settings",
-        "com.miui.securitycenter",
-        "com.miui.securityadd",
+    private val permissionDialogPackages = setOf(
+        "com.lbe.security.miui",
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller"
+    )
+
+    private val packageInstallerPackages = setOf(
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
         "com.miui.packageinstaller",
         "com.miui.global.packageinstaller"
     )
 
-    fun getAllowedPackages(context: Context): Set<String> {
-        val allowed = staticAllowedPackages.toMutableSet()
+    // Protected system apps blocked with Parent PIN BOTH during lock AND during 1-hour unlock
+    val protectedAdminPackages = setOf(
+        "com.android.settings",
+        "com.miui.securitycenter",
+        "com.miui.securityadd",
+        "com.miui.cleanmaster",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.miui.packageinstaller",
+        "com.miui.global.packageinstaller"
+    )
+
+    fun isTransientSystemPackage(context: Context, packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return true
+        if (staticTransientPackages.contains(packageName)) return true
+        try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            if (imm?.enabledInputMethodList?.any { it.packageName == packageName } == true) {
+                return true
+            }
+        } catch (_: Exception) {
+        }
+        return false
+    }
+
+    fun getAllowedDuringLockPackages(context: Context): Set<String> {
+        val allowed = staticAllowedDuringLockPackages.toMutableSet()
         try {
             val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
             telecom?.defaultDialerPackage?.let { allowed.add(it) }
-        } catch (_: Exception) {
-        }
-
-        try {
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.enabledInputMethodList?.forEach { info ->
-                allowed.add(info.packageName)
-            }
         } catch (_: Exception) {
         }
 
@@ -110,7 +171,11 @@ object WhitelistHelper {
                     PackageManager.MATCH_ALL
                 )
                 for (info in resolved) {
-                    info.activityInfo?.packageName?.let { allowed.add(it) }
+                    info.activityInfo?.packageName?.let { pkg ->
+                        if (!protectedAdminPackages.contains(pkg)) {
+                            allowed.add(pkg)
+                        }
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -118,13 +183,28 @@ object WhitelistHelper {
         return allowed
     }
 
-    fun isPackageAllowed(context: Context, packageName: String?): Boolean {
+    fun isPackageAllowedDuringLock(
+        context: Context,
+        packageName: String?,
+        previousAllowedApp: Boolean = false
+    ): Boolean {
         if (packageName.isNullOrBlank()) return false
-        return getAllowedPackages(context).contains(packageName)
+        if (protectedAdminPackages.contains(packageName)) return false
+        if (permissionDialogPackages.contains(packageName) && previousAllowedApp) return true
+        return getAllowedDuringLockPackages(context).contains(packageName)
+    }
+
+    fun isPackageInstaller(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return packageInstallerPackages.contains(packageName)
     }
 
     fun isProtectedAdminPackage(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
+        if (isPackageInstaller(packageName) && isSelfUpdateBypassActive()) {
+            // Allow only PackageInstaller during verified GitHub self-update
+            return false
+        }
         return protectedAdminPackages.contains(packageName)
     }
 

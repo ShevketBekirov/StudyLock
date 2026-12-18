@@ -16,11 +16,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.studylock.parental.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -55,7 +57,7 @@ class MainActivity : AppCompatActivity() {
         isVisible = true
         refreshStatus()
         handler.post(ticker)
-        if (prefs.isControlEnabled) {
+        if (prefs.shouldProtectSettingsAndUninstall()) {
             MonitorService.start(this)
         }
         UpdateChecker.checkForUpdates(this, silentIfUpToDate = true)
@@ -72,44 +74,67 @@ class MainActivity : AppCompatActivity() {
         var isVisible: Boolean = false
     }
 
+    private fun runProtectedPermissionAction(action: () -> Unit) {
+        if (!prefs.shouldProtectSettingsAndUninstall() || WhitelistHelper.isParentBypassActive()) {
+            WhitelistHelper.grantParentBypass(120_000L)
+            action()
+        } else {
+            PinDialogHelper.showPinPrompt(this, "Введите ПИН-код для изменения разрешений") {
+                WhitelistHelper.grantParentBypass(120_000L)
+                action()
+            }
+        }
+    }
+
     private fun setupButtons() {
+        if (isXiaomiOrPoco()) {
+            binding.btnPermMiui.visibility = View.VISIBLE
+            binding.btnPermMiui.setOnClickListener {
+                runProtectedPermissionAction {
+                    openXiaomiPermissions()
+                }
+            }
+        }
+
         binding.btnPermOverlay.setOnClickListener {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-            startActivity(intent)
+            runProtectedPermissionAction {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            }
         }
 
         binding.btnPermUsage.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            runProtectedPermissionAction {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
         }
 
         binding.btnPermBattery.setOnClickListener {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
-            }
-            try {
-                startActivity(intent)
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            runProtectedPermissionAction {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                try {
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
             }
         }
 
         binding.btnPermAdmin.setOnClickListener {
-            val compName = ComponentName(this, AdminReceiver::class.java)
-            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, compName)
-                putExtra(
-                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Защищает приложение от удаления ребёнком без ведома родителя."
-                )
+            runProtectedPermissionAction {
+                requestDeviceAdmin()
             }
-            startActivity(intent)
         }
 
         binding.btnPermAccessibility.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            runProtectedPermissionAction {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         }
 
         binding.btnPermNotifications.setOnClickListener {
@@ -120,11 +145,13 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnPermInstallUpdates.setOnClickListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")
-                )
-                startActivity(intent)
+                runProtectedPermissionAction {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(intent)
+                }
             }
         }
 
@@ -133,17 +160,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnStartLock.setOnClickListener {
-            if (!hasOverlayPermission() || !hasUsageStatsPermission()) {
-                Toast.makeText(
-                    this,
-                    "Сначала выдайте обязательные разрешения: Поверх окон и Статистика использования",
-                    Toast.LENGTH_LONG
-                ).show()
+            if (!hasOverlayPermission()) {
+                Toast.makeText(this, "Сначала включите «Поверх всех окон»", Toast.LENGTH_LONG).show()
+                binding.btnPermOverlay.performClick()
                 return@setOnClickListener
             }
+            if (!hasUsageStatsPermission()) {
+                Toast.makeText(this, "Сначала включите «Статистику использования»", Toast.LENGTH_LONG).show()
+                binding.btnPermUsage.performClick()
+                return@setOnClickListener
+            }
+            if (!isDeviceAdminActive()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Включите защиту от удаления")
+                    .setMessage("Чтобы ребёнок не смог удалить приложение с главного экрана или через Настройки, необходимо активировать «Защиту от удаления» (Администратор устройства).")
+                    .setPositiveButton("Включить защиту") { _, _ ->
+                        WhitelistHelper.grantParentBypass(120_000L)
+                        requestDeviceAdmin()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+                return@setOnClickListener
+            }
+
+            WhitelistHelper.clearParentBypass()
             prefs.lockNow()
             MonitorService.start(this)
-            startActivity(Intent(this, LockActivity::class.java))
+            MonitorService.activeInstance?.triggerImmediateCheck()
         }
 
         binding.btnParentSettings.setOnClickListener {
@@ -153,8 +196,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestDeviceAdmin() {
+        val compName = ComponentName(this, AdminReceiver::class.java)
+        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, compName)
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Защищает StudyLock от удаления без ввода ПИН-кода родителя."
+            )
+        }
+        startActivity(intent)
+    }
+
+    private fun openXiaomiPermissions() {
+        try {
+            val intent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
+                )
+                putExtra("extra_pkgname", packageName)
+            }
+            startActivity(intent)
+            Toast.makeText(
+                this,
+                "Включите «Всплывающие окна в фоновом режиме» и «Показывать на экране блокировки»",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (_: Exception) {
+            val fallback = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(fallback)
+        }
+    }
+
+    private fun isXiaomiOrPoco(): Boolean {
+        val m = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+        return m.contains("xiaomi") || m.contains("poco") || m.contains("redmi")
+    }
+
     private fun refreshStatus() {
         val statusText = when {
+            !prefs.isControlEnabled && prefs.isSettingsProtected ->
+                "Статус: Таймер на паузе • Настройки и удаление защищены ПИН"
             !prefs.isControlEnabled -> "Статус: Контроль не запущен"
             prefs.isLockedNow() -> "Статус: ЗАБЛОКИРОВАН (ожидает решения заданий)"
             else -> {
@@ -166,18 +252,18 @@ class MainActivity : AppCompatActivity() {
         }
         binding.tvStatus.text = statusText
         binding.tvConfigSummary.text =
-            "Возраст: ${prefs.childAge} лет • Разблокировка: ${prefs.unlockDurationMinutes} мин • Допуск ошибок: ${prefs.maxErrorPercent}%"
+            "Возраст: ${prefs.childAge} лет (${TaskGenerator.swedishGradeLabel(prefs.childAge)}) • Разблокировка: ${prefs.unlockDurationMinutes} мин • Ошибки: до ${prefs.maxErrorPercent}%"
 
         binding.btnPermOverlay.text =
-            if (hasOverlayPermission()) "✅ Поверх всех окон (готово)" else "⚠️ Разрешить поверх всех окон"
+            if (hasOverlayPermission()) "✅ 1. Поверх всех окон (готово)" else "⚠️ 1. Разрешить поверх всех окон (обяз.)"
         binding.btnPermUsage.text =
-            if (hasUsageStatsPermission()) "✅ Статистика использования (готово)" else "⚠️ Разрешить статистику использования"
+            if (hasUsageStatsPermission()) "✅ 2. Статистика использования (готово)" else "⚠️ 2. Статистика использования (обяз.)"
+        binding.btnPermAdmin.text =
+            if (isDeviceAdminActive()) "✅ 3. Защита от удаления (готово)" else "⚠️ 3. Включить защиту от удаления (обяз.)"
         binding.btnPermBattery.text =
             if (isIgnoringBatteryOptimizations()) "✅ Без ограничений батареи (готово)" else "⚠️ Отключить оптимизацию батареи"
-        binding.btnPermAdmin.text =
-            if (isDeviceAdminActive()) "✅ Защита от удаления (готово)" else "⚠️ Включить защиту от удаления"
         binding.btnPermAccessibility.text =
-            if (isAccessibilityEnabled()) "✅ Спец. возможности (мгновенная блокировка)" else "ℹ️ Спец. возможности (рекомендуется)"
+            if (isAccessibilityEnabled()) "✅ Спец. возможности (мгновенная защита)" else "ℹ️ Спец. возможности (рекомендуется)"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(

@@ -6,12 +6,21 @@ import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+        val action = intent.action ?: return
+        if (action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            action == "android.intent.action.QUICKBOOT_POWERON" ||
+            action == ACTION_WATCHDOG_RESTART
+        ) {
             val prefs = PrefsManager(context)
-            if (prefs.isControlEnabled) {
+            if (prefs.shouldProtectSettingsAndUninstall()) {
                 MonitorService.start(context)
             }
         }
+    }
+
+    companion object {
+        const val ACTION_WATCHDOG_RESTART = "com.studylock.parental.ACTION_WATCHDOG_RESTART"
     }
 }

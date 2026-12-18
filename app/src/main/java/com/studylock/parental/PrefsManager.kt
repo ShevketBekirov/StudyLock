@@ -32,6 +32,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_CONTROL_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_CONTROL_ENABLED, value).apply()
 
+    var isSettingsProtected: Boolean
+        get() = prefs.getBoolean(KEY_SETTINGS_PROTECTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SETTINGS_PROTECTED, value).apply()
+
     var unlockUntilTimestamp: Long
         get() = prefs.getLong(KEY_UNLOCK_UNTIL, 0L)
         set(value) = prefs.edit().putLong(KEY_UNLOCK_UNTIL, value).apply()
@@ -54,7 +58,18 @@ class PrefsManager(context: Context) {
 
     fun isLockedNow(): Boolean {
         if (!isControlEnabled) return false
-        return System.currentTimeMillis() >= unlockUntilTimestamp
+        val now = System.currentTimeMillis()
+        // Also guard against child shifting clock backwards by more than unlockDurationMinutes + 5 min
+        val maxFuture = now + (unlockDurationMinutes + 5) * 60_000L
+        if (unlockUntilTimestamp > maxFuture) {
+            unlockUntilTimestamp = 0L
+            return true
+        }
+        return now >= unlockUntilTimestamp
+    }
+
+    fun shouldProtectSettingsAndUninstall(): Boolean {
+        return isControlEnabled || isSettingsProtected
     }
 
     fun getRemainingUnlockMillis(): Long {
@@ -64,12 +79,19 @@ class PrefsManager(context: Context) {
 
     fun grantUnlockTime(minutes: Int = unlockDurationMinutes) {
         val until = System.currentTimeMillis() + minutes * 60_000L
-        unlockUntilTimestamp = until
+        prefs.edit()
+            .putBoolean(KEY_CONTROL_ENABLED, true)
+            .putBoolean(KEY_SETTINGS_PROTECTED, true)
+            .putLong(KEY_UNLOCK_UNTIL, until)
+            .apply()
     }
 
     fun lockNow() {
-        isControlEnabled = true
-        unlockUntilTimestamp = 0L
+        prefs.edit()
+            .putBoolean(KEY_CONTROL_ENABLED, true)
+            .putBoolean(KEY_SETTINGS_PROTECTED, true)
+            .putLong(KEY_UNLOCK_UNTIL, 0L)
+            .apply()
     }
 
     fun maxAllowedErrors(): Int {
@@ -84,6 +106,7 @@ class PrefsManager(context: Context) {
         private const val KEY_TASKS_PER_SESSION = "tasks_per_session"
         private const val KEY_MAX_ERROR_PERCENT = "max_error_percent"
         private const val KEY_CONTROL_ENABLED = "control_enabled"
+        private const val KEY_SETTINGS_PROTECTED = "settings_protected"
         private const val KEY_UNLOCK_UNTIL = "unlock_until"
         private const val KEY_ENABLE_SWEDISH = "enable_swedish"
         private const val KEY_ENABLE_ADDITION = "enable_addition"

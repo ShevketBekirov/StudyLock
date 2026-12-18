@@ -1,8 +1,15 @@
 package com.studylock.parental
 
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.studylock.parental.databinding.ActivityParentSettingsBinding
 
 class ParentSettingsActivity : AppCompatActivity() {
@@ -24,11 +31,13 @@ class ParentSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isVisible = true
+        MonitorService.activeInstance?.triggerImmediateCheck()
     }
 
     override fun onPause() {
         isVisible = false
         super.onPause()
+        MonitorService.activeInstance?.triggerImmediateCheck()
     }
 
     private fun loadCurrentSettings() {
@@ -53,7 +62,7 @@ class ParentSettingsActivity : AppCompatActivity() {
     }
 
     private fun updateAgeText() {
-        binding.tvAgeValue.text = "$selectedAge лет"
+        binding.tvAgeValue.text = "$selectedAge лет (${TaskGenerator.swedishGradeLabel(selectedAge)})"
     }
 
     private fun setupListeners() {
@@ -77,41 +86,91 @@ class ParentSettingsActivity : AppCompatActivity() {
 
         binding.btnUnlockNow.setOnClickListener {
             val mins = binding.etUnlockMinutes.text.toString().toIntOrNull() ?: prefs.unlockDurationMinutes
+            WhitelistHelper.clearParentBypass()
             prefs.grantUnlockTime(mins)
             MonitorService.start(this)
-            Toast.makeText(this, "Телефон разблокирован на $mins мин", Toast.LENGTH_SHORT).show()
-            exitToHomeScreen()
-        }
-
-        binding.btnExitToHome.setOnClickListener {
-            prefs.isControlEnabled = false
-            MonitorService.start(this)
-            Toast.makeText(this, "Контроль приостановлен", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                "Телефон разблокирован на $mins мин (Настройки и удаление защищены ПИН)",
+                Toast.LENGTH_SHORT
+            ).show()
             exitToHomeScreen()
         }
 
         binding.btnLockNow.setOnClickListener {
+            WhitelistHelper.clearParentBypass()
             prefs.lockNow()
             MonitorService.start(this)
             Toast.makeText(this, "Телефон заблокирован", Toast.LENGTH_SHORT).show()
-            finish()
+            exitToHomeScreen()
+        }
+
+        binding.btnOpenSystemSettings.setOnClickListener {
+            WhitelistHelper.grantParentBypass(120_000L)
+            Toast.makeText(this, "Доступ к Настройкам открыт на 2 минуты", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
 
         binding.btnCheckUpdates.setOnClickListener {
             UpdateChecker.checkForUpdates(this, silentIfUpToDate = false)
         }
 
+        binding.btnExitToHome.setOnClickListener {
+            WhitelistHelper.clearParentBypass()
+            prefs.isControlEnabled = false
+            prefs.isSettingsProtected = true
+            MonitorService.start(this)
+            Toast.makeText(
+                this,
+                "Задания на паузе. Защита от удаления и Настроек остаётся активной!",
+                Toast.LENGTH_LONG
+            ).show()
+            exitToHomeScreen()
+        }
+
+        binding.btnUninstallApp.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Удаление StudyLock")
+                .setMessage("Снять защиту администратора устройства и удалить приложение StudyLock с телефона?")
+                .setPositiveButton("Снять защиту и удалить") { _, _ ->
+                    removeProtectionAndUninstall()
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
+        }
+
         binding.btnBack.setOnClickListener {
+            WhitelistHelper.clearParentBypass()
             finish()
         }
     }
 
+    private fun removeProtectionAndUninstall() {
+        prefs.isControlEnabled = false
+        prefs.isSettingsProtected = false
+        WhitelistHelper.grantParentBypass(120_000L)
+        try {
+            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val comp = ComponentName(this, AdminReceiver::class.java)
+            if (dpm.isAdminActive(comp)) {
+                dpm.removeActiveAdmin(comp)
+            }
+        } catch (_: Exception) {
+        }
+        stopService(Intent(this, MonitorService::class.java))
+        val uninstallIntent = Intent(Intent.ACTION_DELETE).apply {
+            data = Uri.parse("package:$packageName")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(uninstallIntent)
+        finishAffinity()
+    }
+
     private fun exitToHomeScreen() {
         isVisible = false
-        LockActivity.finishIfRunning()
-        val homeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
-            addCategory(android.content.Intent.CATEGORY_HOME)
-            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         startActivity(homeIntent)
         finishAffinity()
@@ -164,11 +223,15 @@ class ParentSettingsActivity : AppCompatActivity() {
         prefs.enableEquations = binding.cbEquations.isChecked
 
         prefs.isControlEnabled = binding.switchControlEnabled.isChecked
-        if (prefs.isControlEnabled) {
-            MonitorService.start(this)
-        }
+        prefs.isSettingsProtected = true
+        WhitelistHelper.clearParentBypass()
+        MonitorService.start(this)
 
         Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show()
-        finish()
+        if (!prefs.isLockedNow()) {
+            exitToHomeScreen()
+        } else {
+            finish()
+        }
     }
 }

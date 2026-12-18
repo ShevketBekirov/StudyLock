@@ -23,15 +23,15 @@
             android:id="@+id/switchControlEnabled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Контроль экрана активен"
-            android:textSize="16sp" />
+            android:layout_marginTop="14dp"
+            android:text="Контроль времени и заданий активен"
+            android:textSize="15sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="Возраст ребёнка (сложность заданий):"
+            android:layout_marginTop="16dp"
+            android:text="Возраст ребёнка (шведская программа):"
             android:textColor="#263238"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -57,9 +57,9 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="14 лет"
+                android:text="14 лет (Åk 8)"
                 android:textColor="#0F172A"
-                android:textSize="20sp"
+                android:textSize="19sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.button.MaterialButton
@@ -146,7 +146,7 @@
             android:id="@+id/cbAddition"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Примеры на сложение" />
+            android:text="Примеры на сложение и вычитание" />
 
         <CheckBox
             android:id="@+id/cbMultiplication"
@@ -184,17 +184,9 @@
             android:id="@+id/btnUnlockNow"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="50dp"
             android:layout_marginTop="10dp"
-            android:text="Разблокировать и выйти" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnExitToHome"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:text="Выйти из приложения (Пауза контроля)" />
+            android:text="Разблокировать на время и выйти" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnLockNow"
@@ -205,6 +197,14 @@
             android:text="Заблокировать сейчас" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnOpenSystemSettings"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:text="Открыть Настройки телефона (на 2 мин)" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCheckUpdates"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
@@ -213,11 +213,28 @@
             android:text="Проверить обновления (GitHub)" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExitToHome"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:text="Пауза заданий и выход (удаление защищено)" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnUninstallApp"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Снять защиту и удалить StudyLock"
+            android:textColor="#C62828" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBack"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:text="Назад" />
 
     </LinearLayout>

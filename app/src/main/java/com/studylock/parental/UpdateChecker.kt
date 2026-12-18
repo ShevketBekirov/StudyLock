@@ -24,8 +24,13 @@ import kotlin.concurrent.thread
 
 object UpdateChecker {
 
+    private const val GITHUB_VERSION_JSON_URL =
+        "https://raw.githubusercontent.com/ShevketBekirov/StudyLock/main/version.json"
     private const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/ShevketBekirov/StudyLock/releases/latest"
+    private const val DEFAULT_APK_URL =
+        "https://github.com/ShevketBekirov/StudyLock/raw/main/releases/StudyLock.apk"
+
     private const val UPDATE_CHANNEL_ID = "studylock_update_channel"
     private const val UPDATE_NOTIFICATION_ID = 2002
 
@@ -37,6 +42,14 @@ object UpdateChecker {
 
     @Volatile
     private var lastPromptedTag: String? = null
+
+    @Volatile
+    var downloadedTag: String? = null
+        private set
+
+    @Volatile
+    var downloadedApkFile: File? = null
+        private set
 
     fun checkInBackground(context: Context) {
         val now = System.currentTimeMillis()
@@ -65,68 +78,52 @@ object UpdateChecker {
 
         thread {
             try {
-                val conn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "StudyLock-Android")
-                    connectTimeout = 10_000
-                    readTimeout = 10_000
-                }
-
-                if (conn.responseCode != 200) {
-                    conn.disconnect()
-                    postToast(activity, silentIfUpToDate, "Не удалось проверить обновления (${conn.responseCode})")
+                val remoteInfo = fetchFromVersionJson() ?: fetchFromReleasesApi()
+                if (remoteInfo == null) {
+                    postToast(activity, silentIfUpToDate, "Не удалось проверить обновления")
                     isChecking = false
                     return@thread
                 }
 
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
+                val (tagName, remoteVersionName, remoteVersionCode, apkUrl) = remoteInfo
+                val currentVersionName = BuildConfig.VERSION_NAME
+                val currentVersionCode = BuildConfig.VERSION_CODE
 
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "").trim()
-                val remoteVersion = tagName.removePrefix("v").removePrefix("V")
-                val currentVersion = BuildConfig.VERSION_NAME
+                val isNewer = if (remoteVersionCode > 0) {
+                    remoteVersionCode > currentVersionCode
+                } else {
+                    isNewerVersion(remoteVersionName, currentVersionName)
+                }
 
-                if (!isNewerVersion(remoteVersion, currentVersion)) {
-                    postToast(activity, silentIfUpToDate, "У вас установлена последняя версия ($currentVersion)")
+                if (!isNewer) {
+                    downloadedTag = null
+                    postToast(activity, silentIfUpToDate, "У вас установлена последняя версия ($currentVersionName)")
                     isChecking = false
                     return@thread
-                }
-
-                val assets = json.optJSONArray("assets")
-                var apkUrl: String? = null
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", "")
-                            break
-                        }
-                    }
-                }
-
-                if (apkUrl.isNullOrBlank()) {
-                    apkUrl = "https://github.com/ShevketBekirov/StudyLock/raw/main/releases/StudyLock.apk"
                 }
 
                 val updateDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
                 val apkFile = File(updateDir, "StudyLock-update.apk")
                 downloadFile(apkUrl, apkFile)
 
+                downloadedTag = tagName
+                downloadedApkFile = apkFile
                 isChecking = false
 
+                MonitorService.activeInstance?.onUpdateDownloaded()
+
                 Handler(Looper.getMainLooper()).post {
+                    showUpdateNotification(appContext, tagName, apkFile)
                     if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                         if (!silentIfUpToDate || lastPromptedTag != tagName) {
                             lastPromptedTag = tagName
                             promptInstallUpdate(activity, tagName, apkFile)
                         }
                     } else {
-                        // Background auto-update: show notification and launch installer if allowed
-                        showUpdateNotification(appContext, tagName, apkFile)
-                        if (lastPromptedTag != tagName &&
+                        val overlayShowing = MonitorService.activeInstance != null &&
+                            PrefsManager(appContext).isLockedNow()
+                        if (!overlayShowing &&
+                            lastPromptedTag != tagName &&
                             (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || appContext.packageManager.canRequestPackageInstalls())
                         ) {
                             lastPromptedTag = tagName
@@ -138,6 +135,82 @@ object UpdateChecker {
                 isChecking = false
                 postToast(activity, silentIfUpToDate, "Ошибка проверки обновлений: ${e.message}")
             }
+        }
+    }
+
+    private data class RemoteReleaseInfo(
+        val tagName: String,
+        val versionName: String,
+        val versionCode: Int,
+        val apkUrl: String
+    )
+
+    private fun fetchFromVersionJson(): RemoteReleaseInfo? {
+        return try {
+            val url = "$GITHUB_VERSION_JSON_URL?t=${System.currentTimeMillis()}"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("User-Agent", "StudyLock-Android")
+                connectTimeout = 8_000
+                readTimeout = 8_000
+            }
+            if (conn.responseCode != 200) {
+                conn.disconnect()
+                return null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val json = JSONObject(body)
+            val vName = json.optString("versionName", "").trim()
+            val vCode = json.optInt("versionCode", 0)
+            val apkUrl = json.optString("apkUrl", DEFAULT_APK_URL).ifBlank { DEFAULT_APK_URL }
+            if (vName.isEmpty() && vCode <= 0) return null
+            RemoteReleaseInfo("v$vName", vName, vCode, apkUrl)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchFromReleasesApi(): RemoteReleaseInfo? {
+        return try {
+            val conn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "StudyLock-Android")
+                connectTimeout = 10_000
+                readTimeout = 10_000
+            }
+            if (conn.responseCode != 200) {
+                conn.disconnect()
+                return null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val json = JSONObject(body)
+            val tagName = json.optString("tag_name", "").trim()
+            if (tagName.isEmpty()) return null
+            val remoteVersion = tagName.removePrefix("v").removePrefix("V")
+            val assets = json.optJSONArray("assets")
+            var apkUrl: String? = null
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(i)
+                    val name = asset.optString("name", "")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url", "")
+                        break
+                    }
+                }
+            }
+            RemoteReleaseInfo(
+                tagName = tagName,
+                versionName = remoteVersion,
+                versionCode = 0,
+                apkUrl = apkUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_APK_URL
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -164,12 +237,18 @@ object UpdateChecker {
                 conn.disconnect()
                 throw IllegalStateException("HTTP $code")
             }
+            val tmpFile = File(dest.parentFile, "StudyLock-update.tmp")
             conn.inputStream.use { input ->
-                FileOutputStream(dest).use { output ->
+                FileOutputStream(tmpFile).use { output ->
                     input.copyTo(output)
                 }
             }
             conn.disconnect()
+            if (tmpFile.length() < 100_000L) {
+                tmpFile.delete()
+                throw IllegalStateException("Downloaded APK too small")
+            }
+            tmpFile.renameTo(dest)
             return
         }
         throw IllegalStateException("Too many redirects")
@@ -181,7 +260,7 @@ object UpdateChecker {
         ) {
             MaterialAlertDialogBuilder(activity)
                 .setTitle("Доступно обновление $newTag")
-                .setMessage("Обновление уже скачано с GitHub! Разрешите StudyLock установку обновлений, чтобы установить новую версию.")
+                .setMessage("Обновление скачано с GitHub. Разрешите установку обновлений для StudyLock.")
                 .setPositiveButton("Разрешить") { _, _ ->
                     WhitelistHelper.grantParentBypass(60_000L)
                     val intent = Intent(
@@ -195,7 +274,6 @@ object UpdateChecker {
             return
         }
 
-        // Launch installer directly or with 1-tap confirmation
         MaterialAlertDialogBuilder(activity)
             .setTitle("Доступно обновление $newTag")
             .setMessage("Новая версия StudyLock автоматически скачана с GitHub. Нажмите «Обновить».")
@@ -243,9 +321,14 @@ object UpdateChecker {
         nm.notify(UPDATE_NOTIFICATION_ID, notif)
     }
 
+    fun installDownloadedApk(context: Context) {
+        val file = downloadedApkFile ?: return
+        if (!file.exists()) return
+        installApk(context, file)
+    }
+
     private fun installApk(context: Context, apkFile: File) {
-        // Allow PackageInstaller through MonitorService for 60s so self-update isn't blocked!
-        WhitelistHelper.grantParentBypass(60_000L)
+        WhitelistHelper.grantSelfUpdateBypass(90_000L)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -255,10 +338,16 @@ object UpdateChecker {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        AppLockAccessibilityService.instance?.let { acc ->
+            try {
+                acc.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
         try {
             context.startActivity(intent)
         } catch (_: Exception) {
-            // Notification is already shown as fallback
         }
     }
 
