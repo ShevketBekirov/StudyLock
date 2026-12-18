@@ -51,6 +51,7 @@ class MonitorService : Service() {
 
     private fun checkAndEnforce() {
         updateNotification(force = false)
+        UpdateChecker.checkInBackground(this)
 
         if (!prefs.isControlEnabled) {
             return

@@ -1,6 +1,9 @@
 package com.studylock.parental
 
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
@@ -22,6 +26,8 @@ object UpdateChecker {
 
     private const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/ShevketBekirov/StudyLock/releases/latest"
+    private const val UPDATE_CHANNEL_ID = "studylock_update_channel"
+    private const val UPDATE_NOTIFICATION_ID = 2002
 
     @Volatile
     private var lastCheckTime = 0L
@@ -29,16 +35,33 @@ object UpdateChecker {
     @Volatile
     private var isChecking = false
 
+    @Volatile
+    private var lastPromptedTag: String? = null
+
+    fun checkInBackground(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastCheckTime < 5 * 60_000L) return
+        if (isChecking) return
+        runUpdateCheck(context.applicationContext, activity = null, silentIfUpToDate = true)
+    }
+
     fun checkForUpdates(
         activity: Activity,
         silentIfUpToDate: Boolean = true
     ) {
         val now = System.currentTimeMillis()
-        if (silentIfUpToDate && now - lastCheckTime < 15 * 60_000L) return
+        if (silentIfUpToDate && now - lastCheckTime < 60_000L) return
         if (isChecking) return
+        runUpdateCheck(activity.applicationContext, activity = activity, silentIfUpToDate = silentIfUpToDate)
+    }
 
+    private fun runUpdateCheck(
+        appContext: Context,
+        activity: Activity?,
+        silentIfUpToDate: Boolean
+    ) {
         isChecking = true
-        lastCheckTime = now
+        lastCheckTime = System.currentTimeMillis()
 
         thread {
             try {
@@ -88,15 +111,27 @@ object UpdateChecker {
                     apkUrl = "https://github.com/ShevketBekirov/StudyLock/raw/main/releases/StudyLock.apk"
                 }
 
-                // Download APK in background automatically
-                val updateDir = File(activity.cacheDir, "updates").apply { mkdirs() }
+                val updateDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
                 val apkFile = File(updateDir, "StudyLock-update.apk")
                 downloadFile(apkUrl, apkFile)
 
+                isChecking = false
+
                 Handler(Looper.getMainLooper()).post {
-                    isChecking = false
-                    if (!activity.isFinishing && !activity.isDestroyed) {
-                        promptInstallUpdate(activity, tagName, apkFile)
+                    if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                        if (!silentIfUpToDate || lastPromptedTag != tagName) {
+                            lastPromptedTag = tagName
+                            promptInstallUpdate(activity, tagName, apkFile)
+                        }
+                    } else {
+                        // Background auto-update: show notification and launch installer if allowed
+                        showUpdateNotification(appContext, tagName, apkFile)
+                        if (lastPromptedTag != tagName &&
+                            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || appContext.packageManager.canRequestPackageInstalls())
+                        ) {
+                            lastPromptedTag = tagName
+                            installApk(appContext, apkFile)
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -148,6 +183,7 @@ object UpdateChecker {
                 .setTitle("Доступно обновление $newTag")
                 .setMessage("Обновление уже скачано с GitHub! Разрешите StudyLock установку обновлений, чтобы установить новую версию.")
                 .setPositiveButton("Разрешить") { _, _ ->
+                    WhitelistHelper.grantParentBypass(60_000L)
                     val intent = Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:${activity.packageName}")
@@ -159,9 +195,10 @@ object UpdateChecker {
             return
         }
 
+        // Launch installer directly or with 1-tap confirmation
         MaterialAlertDialogBuilder(activity)
             .setTitle("Доступно обновление $newTag")
-            .setMessage("Новая версия StudyLock скачана с GitHub. Нажмите «Обновить» для установки.")
+            .setMessage("Новая версия StudyLock автоматически скачана с GitHub. Нажмите «Обновить».")
             .setPositiveButton("Обновить") { _, _ ->
                 installApk(activity, apkFile)
             }
@@ -169,7 +206,46 @@ object UpdateChecker {
             .show()
     }
 
+    private fun showUpdateNotification(context: Context, newTag: String, apkFile: File) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                UPDATE_CHANNEL_ID,
+                "Обновления StudyLock",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+            nm.createNotificationChannel(ch)
+        }
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            0,
+            installIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notif = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+            .setContentTitle("Доступно обновление StudyLock $newTag")
+            .setContentText("Нажмите, чтобы установить новую версию")
+            .setSmallIcon(R.drawable.ic_app_icon)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(UPDATE_NOTIFICATION_ID, notif)
+    }
+
     private fun installApk(context: Context, apkFile: File) {
+        // Allow PackageInstaller through MonitorService for 60s so self-update isn't blocked!
+        WhitelistHelper.grantParentBypass(60_000L)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -195,8 +271,8 @@ object UpdateChecker {
         return false
     }
 
-    private fun postToast(activity: Activity, silent: Boolean, msg: String) {
-        if (silent) return
+    private fun postToast(activity: Activity?, silent: Boolean, msg: String) {
+        if (silent || activity == null) return
         Handler(Looper.getMainLooper()).post {
             if (!activity.isFinishing) {
                 Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()

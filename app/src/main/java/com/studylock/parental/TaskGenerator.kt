@@ -181,12 +181,25 @@ object TaskGenerator {
         }
     }
 
+    fun swedishGradeLabel(age: Int): String = when {
+        age <= 7 -> "Åk 1"
+        age == 8 -> "Åk 2"
+        age == 9 -> "Åk 3"
+        age == 10 -> "Åk 4"
+        age == 11 -> "Åk 5"
+        age == 12 -> "Åk 6"
+        age == 13 -> "Åk 7"
+        age == 14 -> "Åk 8"
+        age == 15 -> "Åk 9"
+        else -> "Gymnasiet"
+    }
+
     private fun generateSwedishTask(age: Int): StudyTask {
         val (minTier, maxTier) = when {
             age <= 9 -> 1 to 1
-            age <= 11 -> 1 to 2
+            age <= 12 -> 1 to 2
             age <= 13 -> 2 to 2
-            else -> 3 to 3
+            else -> 2 to 3
         }
 
         val pool = swedishWords.filter { it.tier in minTier..maxTier }
@@ -204,7 +217,7 @@ object TaskGenerator {
             val options = (distractors.map { it.ru } + target.ru).shuffled()
             StudyTask(
                 type = TaskType.SWEDISH,
-                categoryLabel = "Шведский язык ($age лет)",
+                categoryLabel = "Шведский (${swedishGradeLabel(age)})",
                 question = "Как переводится слово:\n«${target.sv}»?",
                 hint = "Выберите правильный перевод",
                 options = options,
@@ -214,7 +227,7 @@ object TaskGenerator {
             val options = (distractors.map { it.sv } + target.sv).shuffled()
             StudyTask(
                 type = TaskType.SWEDISH,
-                categoryLabel = "Шведский язык ($age лет)",
+                categoryLabel = "Шведский (${swedishGradeLabel(age)})",
                 question = "Как по-шведски:\n«${target.ru}»?",
                 hint = "Выберите правильное слово",
                 options = options,
@@ -225,54 +238,57 @@ object TaskGenerator {
 
     private fun generateAdditionTask(age: Int): StudyTask {
         val (expr, ans) = when {
+            // Åk 1-2 (6-8 år): addition inom 0-30
             age <= 8 -> {
-                val a = Random.nextInt(4, 30)
-                val b = Random.nextInt(4, 30)
+                val a = Random.nextInt(3, 18)
+                val b = Random.nextInt(3, 15)
                 "$a + $b = ?" to (a + b)
             }
+            // Åk 3-5 (9-11 år): huvudräkning tvåsiffriga & enkla tresiffriga
             age <= 11 -> {
-                val a = Random.nextInt(45, 350)
-                val b = Random.nextInt(35, 350)
+                val a = Random.nextInt(25, 180)
+                val b = Random.nextInt(15, 140)
                 "$a + $b = ?" to (a + b)
             }
+            // Åk 6-7 (12-13 år): taluppfattning med negativa tal (Lgr22)
             age <= 13 -> {
-                val a = -Random.nextInt(25, 140)
-                val b = Random.nextInt(40, 260)
+                val a = -Random.nextInt(5, 25)
+                val b = Random.nextInt(10, 45)
                 "($a) + $b = ?" to (a + b)
             }
+            // Åk 8-9 (14-15 år): negativa tal och flera termer enligt svensk åk 8-9
             age <= 15 -> {
                 when (Random.nextInt(3)) {
                     0 -> {
-                        val a = -Random.nextInt(120, 480)
-                        val b = Random.nextInt(250, 890)
-                        val c = Random.nextInt(80, 350)
-                        "$a + $b - $c = ?" to (a + b - c)
+                        val a = Random.nextInt(12, 48)
+                        val b = -Random.nextInt(6, 28)
+                        "$a - ($b) = ?" to (a - b)
                     }
                     1 -> {
-                        val a = Random.nextInt(340, 950)
-                        val b = Random.nextInt(450, 1250)
-                        val c = Random.nextInt(200, 700)
-                        "$a - $b + $c = ?" to (a - b + c)
+                        val a = -Random.nextInt(15, 55)
+                        val b = Random.nextInt(20, 85)
+                        val c = Random.nextInt(10, 40)
+                        "$a + $b - $c = ?" to (a + b - c)
                     }
                     else -> {
-                        val a = -Random.nextInt(150, 500)
-                        val b = -Random.nextInt(80, 350)
-                        val c = Random.nextInt(300, 950)
-                        "$a + ($b) + $c = ?" to (a + b + c)
+                        val a = Random.nextInt(120, 380)
+                        val b = Random.nextInt(80, 290)
+                        "$a + $b = ?" to (a + b)
                     }
                 }
             }
+            // Gymnasiet (16-18 år)
             else -> {
-                val a = -Random.nextInt(350, 1200)
-                val b = Random.nextInt(600, 2400)
-                val c = Random.nextInt(400, 1500)
+                val a = -Random.nextInt(45, 180)
+                val b = Random.nextInt(80, 320)
+                val c = Random.nextInt(30, 150)
                 "$a + $b - $c = ?" to (a + b - c)
             }
         }
 
         return StudyTask(
             type = TaskType.ADDITION,
-            categoryLabel = "Сложение и вычитание ($age лет)",
+            categoryLabel = "Сложение и вычитание (${swedishGradeLabel(age)})",
             question = expr,
             hint = "Введите число",
             options = null,
@@ -282,50 +298,55 @@ object TaskGenerator {
 
     private fun generateMultiplicationTask(age: Int): StudyTask {
         val (expr, ans) = when {
+            // Åk 1-2: lilla tabellen (2-5)
             age <= 8 -> {
                 val a = Random.nextInt(2, 6)
-                val b = Random.nextInt(2, 9)
+                val b = Random.nextInt(2, 6)
                 "$a × $b = ?" to (a * b)
             }
+            // Åk 3-5: multiplikationstabellen 2-10
             age <= 11 -> {
-                val a = Random.nextInt(4, 13)
+                val a = Random.nextInt(3, 11)
+                val b = Random.nextInt(3, 11)
+                "$a × $b = ?" to (a * b)
+            }
+            // Åk 6-7: huvudräkning 11-15 & enkla negativa
+            age <= 13 -> {
+                val a = Random.nextInt(6, 16)
                 val b = Random.nextInt(4, 13)
                 "$a × $b = ?" to (a * b)
             }
-            age <= 13 -> {
-                val a = Random.nextInt(12, 26)
-                val b = Random.nextInt(6, 16)
-                "$a × $b = ?" to (a * b)
-            }
+            // Åk 8-9 (14-15 år): huvudräkning med tvåsiffriga & negativa tal (Lgr22 Åk 8)
             age <= 15 -> {
                 when (Random.nextInt(3)) {
                     0 -> {
-                        val a = -Random.nextInt(12, 26)
-                        val b = Random.nextInt(13, 28)
+                        val a = -Random.nextInt(4, 13)
+                        val b = Random.nextInt(6, 16)
                         "($a) × $b = ?" to (a * b)
                     }
                     1 -> {
-                        val a = Random.nextInt(16, 38)
-                        val b = Random.nextInt(14, 29)
+                        val a = Random.nextInt(11, 21)
+                        val b = Random.nextInt(7, 16)
                         "$a × $b = ?" to (a * b)
                     }
                     else -> {
-                        val a = -Random.nextInt(11, 22)
-                        val b = -Random.nextInt(12, 24)
+                        val a = -Random.nextInt(3, 11)
+                        val b = -Random.nextInt(4, 12)
                         "($a) × ($b) = ?" to (a * b)
                     }
                 }
             }
+            // Gymnasiet (16-18 år)
             else -> {
-                val a = -Random.nextInt(18, 45)
-                val b = Random.nextInt(16, 38)
+                val a = -Random.nextInt(8, 22)
+                val b = Random.nextInt(11, 25)
                 "($a) × $b = ?" to (a * b)
             }
         }
 
         return StudyTask(
             type = TaskType.MULTIPLICATION,
-            categoryLabel = "Умножение ($age лет)",
+            categoryLabel = "Умножение (${swedishGradeLabel(age)})",
             question = expr,
             hint = "Введите число",
             options = null,
@@ -335,87 +356,74 @@ object TaskGenerator {
 
     private fun generateEquationTask(age: Int): StudyTask {
         val (expr, xVal) = when {
+            // Åk 1-2: enkla likheter
             age <= 8 -> {
-                val x = Random.nextInt(2, 18)
-                val a = Random.nextInt(2, 15)
+                val x = Random.nextInt(2, 15)
+                val a = Random.nextInt(2, 12)
                 "x + $a = ${x + a}" to x
             }
+            // Åk 3-5: enkla ekvationer
             age <= 11 -> {
-                val x = Random.nextInt(2, 15)
-                val a = Random.nextInt(3, 11)
+                val x = Random.nextInt(2, 12)
+                val a = Random.nextInt(2, 9)
                 "${a}x = ${a * x}" to x
             }
+            // Åk 6-7: tvåstegsekvationer (ax + b = c)
             age <= 13 -> {
-                val x = Random.nextInt(-6, 15).let { if (it == 0) 4 else it }
-                val a = Random.nextInt(2, 8)
-                val b = Random.nextInt(3, 20)
+                val x = Random.nextInt(2, 12)
+                val a = Random.nextInt(2, 7)
+                val b = Random.nextInt(2, 15)
                 "${a}x + $b = ${a * x + b}" to x
             }
+            // Åk 8-9 (14-15 år): svensk åk 8 algebra (variabel på båda sidor, enkel parentes, division)
             age <= 15 -> {
                 when (Random.nextInt(3)) {
                     0 -> {
-                        // a(bx + c) = d(x + e) + f
-                        val x = Random.nextInt(-8, 12).let { if (it == 0) 3 else it }
-                        val a = Random.nextInt(2, 5)
-                        val b = Random.nextInt(2, 4)
-                        val c = Random.nextInt(-6, 7).let { if (it == 0) 2 else it }
-                        val d = Random.nextInt(2, a * b)
-                        val e = Random.nextInt(-5, 6).let { if (it == 0) 3 else it }
-                        val lhsVal = a * (b * x + c)
-                        val f = lhsVal - d * (x + e)
-                        val innerL = if (c >= 0) "${b}x + $c" else "${b}x - ${-c}"
-                        val innerR = if (e >= 0) "x + $e" else "x - ${-e}"
-                        val rhs = when {
-                            f > 0 -> "$d($innerR) + $f"
-                            f < 0 -> "$d($innerR) - ${-f}"
-                            else -> "$d($innerR)"
-                        }
-                        "$a($innerL) = $rhs" to x
+                        // ax - b = cx + d (standard svensk Åk 8)
+                        val x = Random.nextInt(-5, 13).let { if (it == 0) 4 else it }
+                        val c = Random.nextInt(1, 5)
+                        val a = c + Random.nextInt(1, 5)
+                        val b = Random.nextInt(2, 15)
+                        val d = a * x - b - c * x
+                        val rhs = if (d >= 0) "${c}x + $d" else "${c}x - ${-d}"
+                        "${a}x - $b = $rhs" to x
                     }
                     1 -> {
-                        // a(x - m) - bx = c(x + n) + d
-                        val x = Random.nextInt(-9, 12).let { if (it == 0) -4 else it }
-                        val a = Random.nextInt(4, 8)
-                        val m = Random.nextInt(2, 8)
-                        val b = Random.nextInt(1, 4)
-                        val c = Random.nextInt(1, a - b)
-                        val n = Random.nextInt(1, 7)
-                        val d = a * (x - m) - b * x - c * (x + n)
-                        val rhs = if (d >= 0) "$c(x + $n) + $d" else "$c(x + $n) - ${-d}"
-                        "$a(x - $m) - ${b}x = $rhs" to x
+                        // k(x + m) = n
+                        val x = Random.nextInt(-4, 13).let { if (it == 0) 5 else it }
+                        val k = Random.nextInt(2, 6)
+                        val m = Random.nextInt(2, 9)
+                        val n = k * (x + m)
+                        "$k(x + $m) = $n" to x
                     }
                     else -> {
-                        // (ax + b) / d = x + c  (exact integer x)
-                        val x = Random.nextInt(-7, 14).let { if (it == 0) 5 else it }
-                        val d = Random.nextInt(2, 5)
-                        val a = d + Random.nextInt(1, 4)
-                        val c = Random.nextInt(-5, 8)
-                        val b = d * (x + c) - a * x
-                        val num = if (b >= 0) "${a}x + $b" else "${a}x - ${-b}"
-                        val rhs = if (c >= 0) "x + $c" else "x - ${-c}"
-                        "($num) / $d = $rhs" to x
+                        // x / d + a = b (bråkekvation Åk 8)
+                        val d = Random.nextInt(2, 6)
+                        val k = Random.nextInt(2, 9)
+                        val x = d * k
+                        val a = Random.nextInt(2, 12)
+                        val b = k + a
+                        "x / $d + $a = $b" to x
                     }
                 }
             }
+            // Gymnasiet (16-18 år): parenteser på båda sidor
             else -> {
-                // a(bx + c) - d(x - e) = gx + h
-                val x = Random.nextInt(-10, 12).let { if (it == 0) -3 else it }
-                val a = Random.nextInt(3, 6)
+                val x = Random.nextInt(-7, 11).let { if (it == 0) 3 else it }
+                val a = Random.nextInt(2, 5)
                 val b = Random.nextInt(2, 4)
-                val c = Random.nextInt(-6, 7).let { if (it == 0) 2 else it }
-                val d = Random.nextInt(2, 5)
-                val e = Random.nextInt(1, 7)
-                val g = a * b - d - Random.nextInt(1, 4)
-                val h = a * (b * x + c) - d * (x - e) - g * x
+                val c = Random.nextInt(-5, 6).let { if (it == 0) 2 else it }
+                val d = Random.nextInt(1, a * b)
+                val e = a * (b * x + c) - d * x
                 val innerL = if (c >= 0) "${b}x + $c" else "${b}x - ${-c}"
-                val rhs = if (h >= 0) "${g}x + $h" else "${g}x - ${-h}"
-                "$a($innerL) - $d(x - $e) = $rhs" to x
+                val rhs = if (e >= 0) "${d}x + $e" else "${d}x - ${-e}"
+                "$a($innerL) = $rhs" to x
             }
         }
 
         return StudyTask(
             type = TaskType.EQUATION,
-            categoryLabel = "Уравнение ($age лет)",
+            categoryLabel = "Уравнение (${swedishGradeLabel(age)})",
             question = "Найдите x:\n$expr",
             hint = "Введите значение x",
             options = null,

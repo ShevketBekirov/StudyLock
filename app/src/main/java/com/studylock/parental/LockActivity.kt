@@ -187,7 +187,8 @@ class LockActivity : AppCompatActivity() {
         val task = tasks[currentIndex]
         val maxErrors = prefs.maxAllowedErrors()
 
-        binding.tvHeaderAge.text = "Уровень: ${prefs.childAge} лет • Время не ограничено"
+        binding.tvHeaderAge.text =
+            "Уровень: ${prefs.childAge} лет (${TaskGenerator.swedishGradeLabel(prefs.childAge)}) • Время не ограничено"
         binding.tvProgress.text =
             "Задание ${currentIndex + 1} из ${tasks.size}  •  Ошибок: $errorCount из $maxErrors доп. (${prefs.maxErrorPercent}%)"
         binding.progressBar.max = tasks.size
