@@ -25,7 +25,7 @@ class AppLockAccessibilityService : AccessibilityService() {
             if (!WhitelistHelper.isParentBypassActive() &&
                 WhitelistHelper.isProtectedAdminPackage(pkg)
             ) {
-                launchLock()
+                launchLock(pinOnlyBlock = true)
             }
             return
         }
@@ -34,12 +34,13 @@ class AppLockAccessibilityService : AccessibilityService() {
         if (WhitelistHelper.isPackageAllowed(this, pkg)) return
 
         if (!LockActivity.isVisible) {
-            launchLock()
+            launchLock(pinOnlyBlock = false)
         }
     }
 
-    private fun launchLock() {
+    private fun launchLock(pinOnlyBlock: Boolean = false) {
         val intent = Intent(this, LockActivity::class.java).apply {
+            putExtra(LockActivity.EXTRA_PIN_ONLY_BLOCK, pinOnlyBlock)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or

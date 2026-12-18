@@ -66,7 +66,7 @@ class MonitorService : Service() {
             if (!WhitelistHelper.isParentBypassActive() &&
                 WhitelistHelper.isProtectedAdminPackage(currentPkg)
             ) {
-                launchLockScreen()
+                launchLockScreen(pinOnlyBlock = true)
             }
             return
         }
@@ -78,7 +78,7 @@ class MonitorService : Service() {
 
         if (!LockActivity.isVisible) {
             if (currentPkg != null && !WhitelistHelper.isPackageAllowed(this, currentPkg)) {
-                launchLockScreen()
+                launchLockScreen(pinOnlyBlock = false)
             }
         }
     }
@@ -110,8 +110,9 @@ class MonitorService : Service() {
         }
     }
 
-    private fun launchLockScreen() {
+    private fun launchLockScreen(pinOnlyBlock: Boolean = false) {
         val intent = Intent(this, LockActivity::class.java).apply {
+            putExtra(LockActivity.EXTRA_PIN_ONLY_BLOCK, pinOnlyBlock)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or

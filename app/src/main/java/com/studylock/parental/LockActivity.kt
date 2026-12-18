@@ -24,6 +24,7 @@ class LockActivity : AppCompatActivity() {
     private var currentIndex = 0
     private var errorCount = 0
     private var isTransitioning = false
+    private var isPinOnlyBlock = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,22 +37,47 @@ class LockActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = PrefsManager(this)
+        isPinOnlyBlock = intent.getBooleanExtra(EXTRA_PIN_ONLY_BLOCK, false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // Block back button while locked
+                if (isPinOnlyBlock) {
+                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    startActivity(homeIntent)
+                    finish()
+                }
             }
         })
 
         setupBottomButtons()
         setupMathSubmit()
-        startNewSession()
+        if (isPinOnlyBlock) {
+            showPinOnlyBlocker()
+        } else {
+            startNewSession()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val pinOnly = intent.getBooleanExtra(EXTRA_PIN_ONLY_BLOCK, false)
+        if (pinOnly && !prefs.isLockedNow()) {
+            isPinOnlyBlock = true
+            showPinOnlyBlocker()
+        } else if (prefs.isLockedNow()) {
+            isPinOnlyBlock = false
+            startNewSession()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         isVisible = true
-        if (!prefs.isLockedNow()) {
+        if (!isPinOnlyBlock && !prefs.isLockedNow()) {
             finish()
             return
         }
@@ -99,8 +125,27 @@ class LockActivity : AppCompatActivity() {
         }
 
         binding.btnRetrySession.setOnClickListener {
-            startNewSession()
+            if (isPinOnlyBlock) {
+                PinDialogHelper.showPinPrompt(this, "Доступ к Настройкам") {
+                    WhitelistHelper.grantParentBypass(120_000L)
+                    Toast.makeText(this, "Доступ к настройкам открыт на 2 минуты", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            } else {
+                startNewSession()
+            }
         }
+    }
+
+    private fun showPinOnlyBlocker() {
+        binding.layoutTask.visibility = View.GONE
+        binding.layoutResult.visibility = View.VISIBLE
+        binding.tvHeaderAge.text = "Защита от удаления и изменения настроек"
+        binding.tvProgress.text = "Требуется ПИН-код родителя"
+        binding.tvResultTitle.text = "Настройки защищены"
+        binding.tvResultMessage.text =
+            "Для входа в Настройки телефона или удаления приложения введите ПИН-код родителя.\n\nНажмите «Назад», чтобы вернуться на рабочий стол."
+        binding.btnRetrySession.text = "Ввести ПИН-код родителя"
     }
 
     private fun setupMathSubmit() {
@@ -124,6 +169,7 @@ class LockActivity : AppCompatActivity() {
         isTransitioning = false
         binding.layoutResult.visibility = View.GONE
         binding.layoutTask.visibility = View.VISIBLE
+        binding.btnRetrySession.text = "Начать новую серию"
         showCurrentTask()
     }
 
@@ -248,6 +294,8 @@ class LockActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_PIN_ONLY_BLOCK = "extra_pin_only_block"
+
         @Volatile
         var isVisible: Boolean = false
     }

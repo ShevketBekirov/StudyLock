@@ -61,9 +61,11 @@ object WhitelistHelper {
     val protectedAdminPackages = setOf(
         "com.android.settings",
         "com.miui.securitycenter",
+        "com.miui.securityadd",
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
-        "com.miui.packageinstaller"
+        "com.miui.packageinstaller",
+        "com.miui.global.packageinstaller"
     )
 
     fun getAllowedPackages(context: Context): Set<String> {
