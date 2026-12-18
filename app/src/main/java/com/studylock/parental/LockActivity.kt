@@ -102,7 +102,7 @@ class LockActivity : AppCompatActivity() {
     private fun setupBottomButtons() {
         binding.btnCall.setOnClickListener {
             try {
-                WhitelistHelper.markAllowedAppLaunched(6_000L)
+                WhitelistHelper.markAllowedAppLaunched(8_000L)
                 startActivity(Intent(Intent.ACTION_DIAL))
             } catch (_: Exception) {
                 Toast.makeText(this, "Приложение для звонков не найдено", Toast.LENGTH_SHORT).show()
@@ -114,7 +114,7 @@ class LockActivity : AppCompatActivity() {
             if (waPkg != null) {
                 val launchIntent = packageManager.getLaunchIntentForPackage(waPkg)
                 if (launchIntent != null) {
-                    WhitelistHelper.markAllowedAppLaunched(6_000L)
+                    WhitelistHelper.markAllowedAppLaunched(8_000L)
                     startActivity(launchIntent)
                     return@setOnClickListener
                 }

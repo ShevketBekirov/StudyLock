@@ -61,7 +61,7 @@ class MonitorService : Service() {
             return
         }
 
-        val currentPkg = getForegroundPackage() ?: lastForegroundPackage
+        val currentPkg = getForegroundPackage() ?: WhitelistHelper.lastAccessibilityPackage ?: lastForegroundPackage
         if (currentPkg != null) {
             lastForegroundPackage = currentPkg
         }
@@ -82,6 +82,10 @@ class MonitorService : Service() {
         }
 
         if (!LockActivity.isVisible) {
+            val accPkg = WhitelistHelper.lastAccessibilityPackage
+            if (WhitelistHelper.isPackageAllowed(this, accPkg)) {
+                return
+            }
             if (currentPkg != null && !WhitelistHelper.isPackageAllowed(this, currentPkg)) {
                 launchLockScreen(pinOnlyBlock = false)
             }
@@ -92,7 +96,7 @@ class MonitorService : Service() {
         return try {
             val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
             val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 60_000L, now)
+            val events = usm.queryEvents(now - 600_000L, now)
             val event = UsageEvents.Event()
             var recentPkg: String? = null
             var recentTime = 0L

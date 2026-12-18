@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.telecom.TelecomManager
+import android.view.inputmethod.InputMethodManager
 
 object WhitelistHelper {
 
@@ -14,7 +15,10 @@ object WhitelistHelper {
     @Volatile
     var parentBypassUntil: Long = 0L
 
-    fun markAllowedAppLaunched(durationMs: Long = 6_000L) {
+    @Volatile
+    var lastAccessibilityPackage: String? = null
+
+    fun markAllowedAppLaunched(durationMs: Long = 8_000L) {
         allowedTransitionUntil = System.currentTimeMillis() + durationMs
     }
 
@@ -53,8 +57,18 @@ object WhitelistHelper {
         "com.vivo.dialer",
         "com.huawei.contacts",
         "com.android.emergency",
-        // System UI (status bar / incoming call heads-up)
-        "com.android.systemui"
+        // System UI, keyboards, permission dialogs (so typing/calling/permissions inside WhatsApp/Dialer never kick out)
+        "com.android.systemui",
+        "com.miui.systemui",
+        "com.lbe.security.miui",
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller",
+        "com.google.android.inputmethod.latin",
+        "com.miui.inputmethod",
+        "com.sohu.inputmethod.sogou.xiaomi",
+        "com.iflytek.inputmethod.miui",
+        "com.baidu.input_mi",
+        "com.google.android.gms"
     )
 
     // Protected system apps blocked even during 1-hour unlock so child cannot uninstall or disable StudyLock
@@ -76,8 +90,17 @@ object WhitelistHelper {
         } catch (_: Exception) {
         }
 
+        try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.enabledInputMethodList?.forEach { info ->
+                allowed.add(info.packageName)
+            }
+        } catch (_: Exception) {
+        }
+
         val intents = listOf(
             Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_CALL),
             Intent(Intent.ACTION_VIEW, Uri.parse("tel:123"))
         )
         for (intent in intents) {

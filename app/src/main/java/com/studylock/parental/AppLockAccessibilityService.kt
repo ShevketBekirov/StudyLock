@@ -20,6 +20,7 @@ class AppLockAccessibilityService : AccessibilityService() {
         if (ParentSettingsActivity.isVisible || MainActivity.isVisible) return
 
         val pkg = event.packageName?.toString() ?: return
+        WhitelistHelper.lastAccessibilityPackage = pkg
 
         // Even during 1-hour unlock, block Settings and PackageInstaller (uninstall) unless parent bypassed
         if (!prefs.isLockedNow()) {
