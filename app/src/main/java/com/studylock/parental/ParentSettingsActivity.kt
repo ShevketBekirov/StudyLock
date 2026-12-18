@@ -21,6 +21,16 @@ class ParentSettingsActivity : AppCompatActivity() {
         setupListeners()
     }
 
+    override fun onResume() {
+        super.onResume()
+        isVisible = true
+    }
+
+    override fun onPause() {
+        isVisible = false
+        super.onPause()
+    }
+
     private fun loadCurrentSettings() {
         selectedAge = prefs.childAge
         updateAgeText()
@@ -97,12 +107,19 @@ class ParentSettingsActivity : AppCompatActivity() {
     }
 
     private fun exitToHomeScreen() {
+        isVisible = false
+        LockActivity.finishIfRunning()
         val homeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
             addCategory(android.content.Intent.CATEGORY_HOME)
             flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
         }
         startActivity(homeIntent)
         finishAffinity()
+    }
+
+    companion object {
+        @Volatile
+        var isVisible: Boolean = false
     }
 
     private fun saveSettings() {

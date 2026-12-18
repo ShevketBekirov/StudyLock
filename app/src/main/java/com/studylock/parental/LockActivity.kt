@@ -77,6 +77,7 @@ class LockActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isVisible = true
+        instance = java.lang.ref.WeakReference(this)
         if (!isPinOnlyBlock && !prefs.isLockedNow()) {
             finish()
             return
@@ -91,6 +92,9 @@ class LockActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isVisible = false
+        if (instance?.get() === this) {
+            instance = null
+        }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -120,6 +124,7 @@ class LockActivity : AppCompatActivity() {
 
         binding.btnParentPin.setOnClickListener {
             PinDialogHelper.showPinPrompt(this, "Вход для родителя") {
+                WhitelistHelper.markAllowedAppLaunched(4_000L)
                 startActivity(Intent(this, ParentSettingsActivity::class.java))
             }
         }
@@ -298,5 +303,17 @@ class LockActivity : AppCompatActivity() {
 
         @Volatile
         var isVisible: Boolean = false
+
+        private var instance: java.lang.ref.WeakReference<LockActivity>? = null
+
+        fun finishIfRunning() {
+            instance?.get()?.let { act ->
+                act.runOnUiThread {
+                    if (!act.isFinishing && !act.isDestroyed) {
+                        act.finish()
+                    }
+                }
+            }
+        }
     }
 }

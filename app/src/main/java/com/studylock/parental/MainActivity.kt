@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isVisible = true
         refreshStatus()
         handler.post(ticker)
         if (prefs.isControlEnabled) {
@@ -61,8 +62,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        isVisible = false
         handler.removeCallbacks(ticker)
         super.onPause()
+    }
+
+    companion object {
+        @Volatile
+        var isVisible: Boolean = false
     }
 
     private fun setupButtons() {

@@ -56,6 +56,10 @@ class MonitorService : Service() {
             return
         }
 
+        if (ParentSettingsActivity.isVisible || MainActivity.isVisible) {
+            return
+        }
+
         val currentPkg = getForegroundPackage() ?: lastForegroundPackage
         if (currentPkg != null) {
             lastForegroundPackage = currentPkg
