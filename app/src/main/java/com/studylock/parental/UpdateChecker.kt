@@ -85,8 +85,7 @@ object UpdateChecker {
                 }
 
                 if (apkUrl.isNullOrBlank()) {
-                    isChecking = false
-                    return@thread
+                    apkUrl = "https://github.com/ShevketBekirov/StudyLock/raw/main/releases/StudyLock.apk"
                 }
 
                 // Download APK in background automatically
