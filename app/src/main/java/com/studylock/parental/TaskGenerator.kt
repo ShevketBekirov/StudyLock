@@ -182,23 +182,22 @@ object TaskGenerator {
     }
 
     private fun generateSwedishTask(age: Int): StudyTask {
-        val maxTier = when {
-            age <= 10 -> 1
-            age <= 13 -> 2
-            else -> 3
-        }
-        val minTier = when {
-            age <= 10 -> 1
-            age <= 13 -> 1
-            else -> 2
+        val (minTier, maxTier) = when {
+            age <= 9 -> 1 to 1
+            age <= 11 -> 1 to 2
+            age <= 13 -> 2 to 2
+            else -> 3 to 3
         }
 
         val pool = swedishWords.filter { it.tier in minTier..maxTier }
         val target = pool.random()
         val distractors = swedishWords
-            .filter { it.sv != target.sv && it.ru != target.ru }
+            .filter { it.tier in minTier..maxTier && it.sv != target.sv && it.ru != target.ru }
             .shuffled()
             .take(3)
+            .ifEmpty {
+                swedishWords.filter { it.sv != target.sv && it.ru != target.ru }.shuffled().take(3)
+            }
 
         val askSvToRu = Random.nextBoolean()
         return if (askSvToRu) {
@@ -227,57 +226,53 @@ object TaskGenerator {
     private fun generateAdditionTask(age: Int): StudyTask {
         val (expr, ans) = when {
             age <= 8 -> {
-                val a = Random.nextInt(3, 25)
-                val b = Random.nextInt(3, 25)
+                val a = Random.nextInt(4, 30)
+                val b = Random.nextInt(4, 30)
                 "$a + $b = ?" to (a + b)
             }
             age <= 11 -> {
-                val a = Random.nextInt(35, 250)
-                val b = Random.nextInt(25, 250)
+                val a = Random.nextInt(45, 350)
+                val b = Random.nextInt(35, 350)
                 "$a + $b = ?" to (a + b)
             }
             age <= 13 -> {
-                if (Random.nextBoolean()) {
-                    val a = Random.nextInt(120, 890)
-                    val b = Random.nextInt(120, 890)
-                    "$a + $b = ?" to (a + b)
-                } else {
-                    val a = -Random.nextInt(15, 95)
-                    val b = Random.nextInt(20, 150)
-                    "($a) + $b = ?" to (a + b)
-                }
+                val a = -Random.nextInt(25, 140)
+                val b = Random.nextInt(40, 260)
+                "($a) + $b = ?" to (a + b)
             }
             age <= 15 -> {
                 when (Random.nextInt(3)) {
                     0 -> {
-                        val a = Random.nextInt(240, 999)
-                        val b = Random.nextInt(240, 999)
-                        val c = Random.nextInt(50, 300)
-                        "$a + $b + $c = ?" to (a + b + c)
+                        val a = -Random.nextInt(120, 480)
+                        val b = Random.nextInt(250, 890)
+                        val c = Random.nextInt(80, 350)
+                        "$a + $b - $c = ?" to (a + b - c)
                     }
                     1 -> {
-                        val a = -Random.nextInt(45, 250)
-                        val b = Random.nextInt(80, 450)
-                        "$a + $b = ?" to (a + b)
+                        val a = Random.nextInt(340, 950)
+                        val b = Random.nextInt(450, 1250)
+                        val c = Random.nextInt(200, 700)
+                        "$a - $b + $c = ?" to (a - b + c)
                     }
                     else -> {
-                        val a = Random.nextInt(350, 1450)
-                        val b = Random.nextInt(250, 1250)
-                        "$a + $b = ?" to (a + b)
+                        val a = -Random.nextInt(150, 500)
+                        val b = -Random.nextInt(80, 350)
+                        val c = Random.nextInt(300, 950)
+                        "$a + ($b) + $c = ?" to (a + b + c)
                     }
                 }
             }
             else -> {
-                val a = Random.nextInt(500, 2500)
-                val b = Random.nextInt(400, 2500)
-                val c = Random.nextInt(150, 900)
+                val a = -Random.nextInt(350, 1200)
+                val b = Random.nextInt(600, 2400)
+                val c = Random.nextInt(400, 1500)
                 "$a + $b - $c = ?" to (a + b - c)
             }
         }
 
         return StudyTask(
             type = TaskType.ADDITION,
-            categoryLabel = "Сложение ($age лет)",
+            categoryLabel = "Сложение и вычитание ($age лет)",
             question = expr,
             hint = "Введите число",
             options = null,
@@ -298,31 +293,33 @@ object TaskGenerator {
                 "$a × $b = ?" to (a * b)
             }
             age <= 13 -> {
-                val a = Random.nextInt(11, 26)
-                val b = Random.nextInt(4, 15)
+                val a = Random.nextInt(12, 26)
+                val b = Random.nextInt(6, 16)
                 "$a × $b = ?" to (a * b)
             }
             age <= 15 -> {
-                if (Random.nextInt(3) == 0) {
-                    val a = -Random.nextInt(6, 16)
-                    val b = Random.nextInt(11, 24)
-                    "($a) × $b = ?" to (a * b)
-                } else {
-                    val a = Random.nextInt(12, 34)
-                    val b = Random.nextInt(11, 24)
-                    "$a × $b = ?" to (a * b)
+                when (Random.nextInt(3)) {
+                    0 -> {
+                        val a = -Random.nextInt(12, 26)
+                        val b = Random.nextInt(13, 28)
+                        "($a) × $b = ?" to (a * b)
+                    }
+                    1 -> {
+                        val a = Random.nextInt(16, 38)
+                        val b = Random.nextInt(14, 29)
+                        "$a × $b = ?" to (a * b)
+                    }
+                    else -> {
+                        val a = -Random.nextInt(11, 22)
+                        val b = -Random.nextInt(12, 24)
+                        "($a) × ($b) = ?" to (a * b)
+                    }
                 }
             }
             else -> {
-                if (Random.nextBoolean()) {
-                    val a = Random.nextInt(15, 45)
-                    val b = Random.nextInt(13, 35)
-                    "$a × $b = ?" to (a * b)
-                } else {
-                    val a = -Random.nextInt(12, 28)
-                    val b = Random.nextInt(12, 28)
-                    "($a) × $b = ?" to (a * b)
-                }
+                val a = -Random.nextInt(18, 45)
+                val b = Random.nextInt(16, 38)
+                "($a) × $b = ?" to (a * b)
             }
         }
 
@@ -341,70 +338,78 @@ object TaskGenerator {
             age <= 8 -> {
                 val x = Random.nextInt(2, 18)
                 val a = Random.nextInt(2, 15)
-                val b = x + a
-                "x + $a = $b" to x
+                "x + $a = ${x + a}" to x
             }
             age <= 11 -> {
-                if (Random.nextBoolean()) {
-                    val x = Random.nextInt(2, 15)
-                    val a = Random.nextInt(2, 10)
-                    "${a}x = ${a * x}" to x
-                } else {
-                    val x = Random.nextInt(10, 35)
-                    val a = Random.nextInt(4, 18)
-                    "x - $a = ${x - a}" to x
-                }
+                val x = Random.nextInt(2, 15)
+                val a = Random.nextInt(3, 11)
+                "${a}x = ${a * x}" to x
             }
             age <= 13 -> {
-                val x = Random.nextInt(2, 15)
+                val x = Random.nextInt(-6, 15).let { if (it == 0) 4 else it }
                 val a = Random.nextInt(2, 8)
-                val b = Random.nextInt(2, 20)
-                if (Random.nextBoolean()) {
-                    "${a}x + $b = ${a * x + b}" to x
-                } else {
-                    "${a}x - $b = ${a * x - b}" to x
-                }
+                val b = Random.nextInt(3, 20)
+                "${a}x + $b = ${a * x + b}" to x
             }
             age <= 15 -> {
                 when (Random.nextInt(3)) {
                     0 -> {
-                        // ax + b = cx + d
-                        val x = Random.nextInt(-8, 15).let { if (it == 0) 4 else it }
-                        val c = Random.nextInt(2, 6)
-                        val a = c + Random.nextInt(1, 5)
-                        val b = Random.nextInt(3, 20)
-                        val d = a * x + b - c * x
-                        val rhs = if (d >= 0) "${c}x + $d" else "${c}x - ${-d}"
-                        "${a}x + $b = $rhs" to x
+                        // a(bx + c) = d(x + e) + f
+                        val x = Random.nextInt(-8, 12).let { if (it == 0) 3 else it }
+                        val a = Random.nextInt(2, 5)
+                        val b = Random.nextInt(2, 4)
+                        val c = Random.nextInt(-6, 7).let { if (it == 0) 2 else it }
+                        val d = Random.nextInt(2, a * b)
+                        val e = Random.nextInt(-5, 6).let { if (it == 0) 3 else it }
+                        val lhsVal = a * (b * x + c)
+                        val f = lhsVal - d * (x + e)
+                        val innerL = if (c >= 0) "${b}x + $c" else "${b}x - ${-c}"
+                        val innerR = if (e >= 0) "x + $e" else "x - ${-e}"
+                        val rhs = when {
+                            f > 0 -> "$d($innerR) + $f"
+                            f < 0 -> "$d($innerR) - ${-f}"
+                            else -> "$d($innerR)"
+                        }
+                        "$a($innerL) = $rhs" to x
                     }
                     1 -> {
-                        // k(x - m) = n
-                        val x = Random.nextInt(-5, 16).let { if (it == 0) 6 else it }
-                        val k = Random.nextInt(2, 7)
-                        val m = Random.nextInt(1, 10)
-                        val n = k * (x - m)
-                        "$k(x - $m) = $n" to x
+                        // a(x - m) - bx = c(x + n) + d
+                        val x = Random.nextInt(-9, 12).let { if (it == 0) -4 else it }
+                        val a = Random.nextInt(4, 8)
+                        val m = Random.nextInt(2, 8)
+                        val b = Random.nextInt(1, 4)
+                        val c = Random.nextInt(1, a - b)
+                        val n = Random.nextInt(1, 7)
+                        val d = a * (x - m) - b * x - c * (x + n)
+                        val rhs = if (d >= 0) "$c(x + $n) + $d" else "$c(x + $n) - ${-d}"
+                        "$a(x - $m) - ${b}x = $rhs" to x
                     }
                     else -> {
-                        // ax - b = c
-                        val x = Random.nextInt(-6, 18).let { if (it == 0) 5 else it }
-                        val a = Random.nextInt(3, 9)
-                        val b = Random.nextInt(5, 25)
-                        "${a}x - $b = ${a * x - b}" to x
+                        // (ax + b) / d = x + c  (exact integer x)
+                        val x = Random.nextInt(-7, 14).let { if (it == 0) 5 else it }
+                        val d = Random.nextInt(2, 5)
+                        val a = d + Random.nextInt(1, 4)
+                        val c = Random.nextInt(-5, 8)
+                        val b = d * (x + c) - a * x
+                        val num = if (b >= 0) "${a}x + $b" else "${a}x - ${-b}"
+                        val rhs = if (c >= 0) "x + $c" else "x - ${-c}"
+                        "($num) / $d = $rhs" to x
                     }
                 }
             }
             else -> {
-                // a(bx + c) = dx + e
-                val x = Random.nextInt(-10, 12).let { if (it == 0) 3 else it }
-                val a = Random.nextInt(2, 5)
+                // a(bx + c) - d(x - e) = gx + h
+                val x = Random.nextInt(-10, 12).let { if (it == 0) -3 else it }
+                val a = Random.nextInt(3, 6)
                 val b = Random.nextInt(2, 4)
-                val c = Random.nextInt(-7, 8).let { if (it == 0) 2 else it }
-                val d = Random.nextInt(1, a * b)
-                val e = a * (b * x + c) - d * x
-                val inner = if (c >= 0) "${b}x + $c" else "${b}x - ${-c}"
-                val rhs = if (e >= 0) "${d}x + $e" else "${d}x - ${-e}"
-                "$a($inner) = $rhs" to x
+                val c = Random.nextInt(-6, 7).let { if (it == 0) 2 else it }
+                val d = Random.nextInt(2, 5)
+                val e = Random.nextInt(1, 7)
+                val g = a * b - d - Random.nextInt(1, 4)
+                val h = a * (b * x + c) - d * (x - e) - g * x
+                val innerL = if (c >= 0) "${b}x + $c" else "${b}x - ${-c}"
+                val rhs = if (h >= 0) "${g}x + $h" else "${g}x - ${-h}"
+                "$a($innerL) - $d(x - $e) = $rhs" to x
             }
         }
 
