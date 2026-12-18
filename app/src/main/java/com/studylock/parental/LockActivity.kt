@@ -68,7 +68,7 @@ class LockActivity : AppCompatActivity() {
         if (pinOnly && !prefs.isLockedNow()) {
             isPinOnlyBlock = true
             showPinOnlyBlocker()
-        } else if (prefs.isLockedNow()) {
+        } else if (prefs.isLockedNow() && (isPinOnlyBlock || tasks.isEmpty())) {
             isPinOnlyBlock = false
             startNewSession()
         }

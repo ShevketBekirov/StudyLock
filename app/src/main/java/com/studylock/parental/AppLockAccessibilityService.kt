@@ -17,7 +17,7 @@ class AppLockAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (!prefs.isControlEnabled) return
-        if (ParentSettingsActivity.isVisible || MainActivity.isVisible) return
+        if (ParentSettingsActivity.isVisible || MainActivity.isVisible || WhitelistHelper.isParentBypassActive()) return
 
         val pkg = event.packageName?.toString() ?: return
         WhitelistHelper.lastAccessibilityPackage = pkg

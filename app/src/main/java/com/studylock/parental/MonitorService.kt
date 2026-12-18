@@ -57,7 +57,7 @@ class MonitorService : Service() {
             return
         }
 
-        if (ParentSettingsActivity.isVisible || MainActivity.isVisible) {
+        if (ParentSettingsActivity.isVisible || MainActivity.isVisible || WhitelistHelper.isParentBypassActive()) {
             return
         }
 

@@ -255,7 +255,11 @@ object UpdateChecker {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(intent)
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            // Notification is already shown as fallback
+        }
     }
 
     private fun isNewerVersion(remote: String, current: String): Boolean {
