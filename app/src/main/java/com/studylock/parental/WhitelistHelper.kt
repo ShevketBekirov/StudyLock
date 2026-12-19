@@ -102,6 +102,7 @@ object WhitelistHelper {
     fun onForegroundPackageDetected(context: Context, pkg: String?) {
         if (pkg.isNullOrBlank()) return
         if (isTransientSystemPackage(context, pkg)) return
+        if (pkg == context.packageName && MonitorService.isOverlayCurrentlyShowing()) return
         realtimeForegroundPackage = pkg
         realtimePackageTimestamp = System.currentTimeMillis()
         // As soon as the user exits to another app (like Home launcher), end any launch grace period immediately

@@ -241,7 +241,9 @@ class MonitorService : Service() {
                 }
                 if (isForegroundEvent && event.timeStamp >= newestTime) {
                     val pkg = event.packageName
-                    if (!WhitelistHelper.isTransientSystemPackage(this, pkg)) {
+                    if (!WhitelistHelper.isTransientSystemPackage(this, pkg) &&
+                        !(pkg == packageName && overlayLockManager.isShowing)
+                    ) {
                         newestTime = event.timeStamp
                         newestPkg = pkg
                     }
@@ -377,6 +379,10 @@ class MonitorService : Service() {
                 }
             } catch (_: Exception) {
             }
+        }
+
+        fun isOverlayCurrentlyShowing(): Boolean {
+            return activeInstance?.overlayLockManager?.isShowing == true
         }
 
         fun onRealtimePackageChanged(context: Context) {

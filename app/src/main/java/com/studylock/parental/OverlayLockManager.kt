@@ -237,8 +237,6 @@ class OverlayLockManager(private val serviceContext: Context) {
         var container = rootContainer ?: return
         container.visibility = View.VISIBLE
         if (isViewAddedToWindow) {
-            container.requestLayout()
-            container.invalidate()
             return
         }
 
