@@ -183,14 +183,18 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            WhitelistHelper.clearParentBypass()
-            prefs.lockNow()
-            MonitorService.start(this)
-            MonitorService.activeInstance?.triggerImmediateCheck()
+            MonitorService.forceLockNow(this)
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(homeIntent)
+            finish()
         }
 
         binding.btnParentSettings.setOnClickListener {
             PinDialogHelper.showPinPrompt(this) {
+                ParentSettingsActivity.markLaunching()
                 startActivity(Intent(this, ParentSettingsActivity::class.java))
             }
         }

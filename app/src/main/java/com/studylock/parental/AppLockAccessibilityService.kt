@@ -1,6 +1,7 @@
 package com.studylock.parental
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.view.accessibility.AccessibilityEvent
 
 class AppLockAccessibilityService : AccessibilityService() {
@@ -24,9 +25,11 @@ class AppLockAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         instance = this
         if (event == null) return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
-        val pkg = event.packageName?.toString() ?: return
+        val pkg = event.packageName?.toString()
+            ?: rootInActiveWindow?.packageName?.toString()
+            ?: return
+
         WhitelistHelper.onForegroundPackageDetected(this, pkg)
 
         if (prefs.shouldProtectSettingsAndUninstall()) {
@@ -47,6 +50,20 @@ class AppLockAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: AppLockAccessibilityService? = null
+
+        fun getActiveNonTransientPackage(context: Context): String? {
+            val svc = instance ?: return null
+            return try {
+                val pkg = svc.rootInActiveWindow?.packageName?.toString()
+                if (!pkg.isNullOrBlank() && !WhitelistHelper.isTransientSystemPackage(context, pkg)) {
+                    pkg
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         fun performHome(): Boolean {
             val svc = instance ?: return false

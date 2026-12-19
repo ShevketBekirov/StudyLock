@@ -2,14 +2,16 @@ package com.studylock.parental
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.ContextThemeWrapper
+import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -27,19 +29,39 @@ class OverlayLockManager(private val serviceContext: Context) {
         SETTINGS_PIN_BLOCK
     }
 
+    private val overlayContext: Context = run {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val dm = serviceContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+                if (display != null) {
+                    serviceContext.createDisplayContext(display)
+                        .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+                } else {
+                    serviceContext
+                }
+            } catch (_: Exception) {
+                serviceContext
+            }
+        } else {
+            serviceContext
+        }
+    }
+
     private val windowManager =
-        serviceContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        overlayContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = PrefsManager(serviceContext)
     private val handler = Handler(Looper.getMainLooper())
 
     private var rootContainer: FrameLayout? = null
     private var binding: ViewOverlayLockBinding? = null
+    private var isViewAddedToWindow = false
 
     var currentMode: OverlayMode = OverlayMode.NONE
         private set
 
     val isShowing: Boolean
-        get() = rootContainer != null && currentMode != OverlayMode.NONE
+        get() = isViewAddedToWindow && currentMode != OverlayMode.NONE
 
     private var tasks: List<StudyTask> = emptyList()
     private var currentIndex = 0
@@ -50,6 +72,16 @@ class OverlayLockManager(private val serviceContext: Context) {
     private var currentMathInput = ""
     private var currentPinInput = ""
     private var pinOpenedFromTasks = false
+
+    fun forceShowNewTasksLock() {
+        handler.removeCallbacksAndMessages(null)
+        isTransitioning = false
+        tasks = emptyList()
+        currentIndex = 0
+        errorCount = 0
+        pinOpenedFromTasks = false
+        showTasksLock()
+    }
 
     fun showTasksLock() {
         if (!Settings.canDrawOverlays(serviceContext)) return
@@ -78,7 +110,7 @@ class OverlayLockManager(private val serviceContext: Context) {
         ensureViewCreated()
         val b = binding ?: return
 
-        if (currentMode == OverlayMode.SETTINGS_PIN_BLOCK) {
+        if (currentMode == OverlayMode.SETTINGS_PIN_BLOCK && isViewAddedToWindow) {
             refreshUpdateBanner()
             return
         }
@@ -109,12 +141,17 @@ class OverlayLockManager(private val serviceContext: Context) {
 
     fun hide() {
         val container = rootContainer
-        if (container != null && container.isAttachedToWindow) {
+        if (container != null && isViewAddedToWindow) {
             try {
                 windowManager.removeViewImmediate(container)
             } catch (_: Exception) {
+                try {
+                    windowManager.removeView(container)
+                } catch (_: Exception) {
+                }
             }
         }
+        isViewAddedToWindow = false
         currentMode = OverlayMode.NONE
     }
 
@@ -144,7 +181,7 @@ class OverlayLockManager(private val serviceContext: Context) {
     private fun ensureViewCreated() {
         if (rootContainer != null && binding != null) return
 
-        val themedContext = ContextThemeWrapper(serviceContext, R.style.Theme_StudyLock)
+        val themedContext = ContextThemeWrapper(overlayContext, R.style.Theme_StudyLock)
         val container = object : FrameLayout(themedContext) {
             override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
                 if (event?.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -170,10 +207,7 @@ class OverlayLockManager(private val serviceContext: Context) {
         }
     }
 
-    private fun attachToWindowIfNeeded() {
-        val container = rootContainer ?: return
-        if (container.isAttachedToWindow) return
-
+    private fun buildLayoutParams(): WindowManager.LayoutParams {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -184,7 +218,7 @@ class OverlayLockManager(private val serviceContext: Context) {
         val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 
-        val params = WindowManager.LayoutParams(
+        return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             type,
@@ -192,16 +226,42 @@ class OverlayLockManager(private val serviceContext: Context) {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            screenOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+    }
 
+    private fun attachToWindowIfNeeded() {
+        var container = rootContainer ?: return
+        container.visibility = View.VISIBLE
+        if (isViewAddedToWindow) {
+            container.requestLayout()
+            container.invalidate()
+            return
+        }
+
+        val params = buildLayoutParams()
         try {
             windowManager.addView(container, params)
-        } catch (_: Exception) {
+            isViewAddedToWindow = true
+        } catch (e: IllegalStateException) {
+            // View was already added
+            isViewAddedToWindow = true
+        } catch (e: Exception) {
+            Log.e("OverlayLockManager", "Retrying overlay attach with fresh view", e)
+            rootContainer = null
+            binding = null
+            isViewAddedToWindow = false
+            ensureViewCreated()
+            container = rootContainer ?: return
+            try {
+                windowManager.addView(container, params)
+                isViewAddedToWindow = true
+            } catch (e2: Exception) {
+                Log.e("OverlayLockManager", "Failed to attach overlay", e2)
+            }
         }
     }
 
@@ -328,15 +388,23 @@ class OverlayLockManager(private val serviceContext: Context) {
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    // Open ParentSettingsActivity
+                    // Open ParentSettingsActivity without granting a 2-minute Settings bypass
                     pinOpenedFromTasks = false
-                    WhitelistHelper.grantParentBypass(120_000L)
+                    ParentSettingsActivity.markLaunching()
                     hide()
-                    launchActivityFromOverlay(
-                        Intent(serviceContext, ParentSettingsActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        }
-                    )
+                    if (!launchActivityFromOverlay(
+                            Intent(serviceContext, ParentSettingsActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            }
+                        )
+                    ) {
+                        Toast.makeText(
+                            serviceContext,
+                            "Откройте StudyLock с главного экрана для входа в настройки",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showTasksLock()
+                    }
                 }
             } else {
                 currentPinInput = ""
@@ -407,7 +475,6 @@ class OverlayLockManager(private val serviceContext: Context) {
     }
 
     private fun sendUserToHomeScreen() {
-        // First try Accessibility global HOME action (never blocked by HyperOS)
         val sentByAcc = AppLockAccessibilityService.performHome()
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
@@ -429,7 +496,6 @@ class OverlayLockManager(private val serviceContext: Context) {
 
     private fun launchActivityFromOverlay(intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        // Prefer AccessibilityService context when available (exempt from MIUI background restrictions)
         AppLockAccessibilityService.instance?.let { acc ->
             try {
                 acc.startActivity(intent)

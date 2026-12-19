@@ -26,7 +26,7 @@ class MonitorService : Service() {
     private lateinit var overlayLockManager: OverlayLockManager
     private val handler = Handler(Looper.getMainLooper())
     private var lastNotificationUpdate = 0L
-    private var seededInitialPackage = false
+    private var lastUsageQueryTime = 0L
     private var previousWasAllowedDuringLock = false
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -68,14 +68,25 @@ class MonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         activeInstance = this
+        val action = intent?.action
         updateNotification(force = true)
         scheduleWatchdogAlarm(60_000L)
-        handler.post { checkAndEnforce() }
+
+        if (action == ACTION_FORCE_LOCK_NOW) {
+            previousWasAllowedDuringLock = false
+            WhitelistHelper.resetForImmediateLock()
+            prefs.lockNow()
+            handler.post {
+                overlayLockManager.forceShowNewTasksLock()
+                updateNotification(force = true)
+            }
+        } else {
+            handler.post { checkAndEnforce() }
+        }
         return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // If user swipes all apps away in Xiaomi HyperOS Recents, immediately schedule restart
         if (prefs.shouldProtectSettingsAndUninstall()) {
             scheduleWatchdogAlarm(500L)
         }
@@ -104,6 +115,16 @@ class MonitorService : Service() {
         handler.post { checkAndEnforce() }
     }
 
+    fun executeForceLockNow() {
+        previousWasAllowedDuringLock = false
+        WhitelistHelper.resetForImmediateLock()
+        prefs.lockNow()
+        handler.post {
+            overlayLockManager.forceShowNewTasksLock()
+            updateNotification(force = true)
+        }
+    }
+
     fun onUpdateDownloaded() {
         handler.post {
             overlayLockManager.refreshUpdateBanner()
@@ -119,12 +140,19 @@ class MonitorService : Service() {
             return
         }
 
-        if (ParentSettingsActivity.isVisible) {
+        if (ParentSettingsActivity.isActiveOrLaunching()) {
             overlayLockManager.hide()
             return
         }
 
-        pollUsageEvents()
+        // Right after parent presses "Включить контроль" or "Заблокировать сейчас", keep TASKS_LOCK unconditionally visible
+        if (WhitelistHelper.isForceLockGraceActive() && prefs.isLockedNow()) {
+            previousWasAllowedDuringLock = false
+            overlayLockManager.showTasksLock()
+            return
+        }
+
+        pollForegroundPackage()
         val currentPkg = WhitelistHelper.realtimeForegroundPackage
 
         // Allow self-update PackageInstaller window when an update is actively installing
@@ -149,8 +177,8 @@ class MonitorService : Service() {
             return
         }
 
-        // Phone is locked: allow incoming/active voice calls, WhatsApp, and Dialer
-        if (isPhoneCallActive() || WhitelistHelper.isInAllowedTransition()) {
+        // Phone is locked: allow incoming/active carrier phone calls, WhatsApp, and Dialer
+        if (isCarrierPhoneCallActive() || WhitelistHelper.isInAllowedTransition()) {
             previousWasAllowedDuringLock = true
             overlayLockManager.hide()
             return
@@ -167,7 +195,6 @@ class MonitorService : Service() {
             overlayLockManager.hide()
         } else {
             previousWasAllowedDuringLock = false
-            // If parent bypass is active AND MainActivity is open for configuring permissions, let parent finish
             if (MainActivity.isVisible && WhitelistHelper.isParentBypassActive()) {
                 overlayLockManager.hide()
             } else {
@@ -176,17 +203,26 @@ class MonitorService : Service() {
         }
     }
 
-    private fun pollUsageEvents() {
+    private fun pollForegroundPackage() {
+        // 1. Live window check via AccessibilityService if enabled
+        val liveAccPkg = AppLockAccessibilityService.getActiveNonTransientPackage(this)
+        if (!liveAccPkg.isNullOrBlank() && liveAccPkg != packageName) {
+            WhitelistHelper.realtimeForegroundPackage = liveAccPkg
+            WhitelistHelper.realtimePackageTimestamp = System.currentTimeMillis()
+        }
+
+        // 2. UsageStatsManager continuous event stream
         try {
             val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
             val now = System.currentTimeMillis()
-            val windowMs = if (!seededInitialPackage) {
-                seededInitialPackage = true
-                7_200_000L // 2 hours on cold start
+            val queryStart = if (lastUsageQueryTime == 0L) {
+                now - 7_200_000L // 2 hours on cold start
             } else {
-                10_000L // lightweight 10s poll
+                (lastUsageQueryTime - 3_000L).coerceAtLeast(now - 300_000L)
             }
-            val events = usm.queryEvents(now - windowMs, now)
+            lastUsageQueryTime = now
+
+            val events = usm.queryEvents(queryStart, now + 500L)
             val event = UsageEvents.Event()
             var newestPkg: String? = null
             var newestTime = WhitelistHelper.realtimePackageTimestamp
@@ -199,7 +235,7 @@ class MonitorService : Service() {
                     @Suppress("DEPRECATION")
                     event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
                 }
-                if (isForegroundEvent && event.timeStamp > newestTime) {
+                if (isForegroundEvent && event.timeStamp >= newestTime) {
                     val pkg = event.packageName
                     if (!WhitelistHelper.isTransientSystemPackage(this, pkg)) {
                         newestTime = event.timeStamp
@@ -216,13 +252,11 @@ class MonitorService : Service() {
         }
     }
 
-    private fun isPhoneCallActive(): Boolean {
+    private fun isCarrierPhoneCallActive(): Boolean {
         return try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val mode = am.mode
-            mode == AudioManager.MODE_RINGTONE ||
-                mode == AudioManager.MODE_IN_CALL ||
-                mode == AudioManager.MODE_IN_COMMUNICATION
+            mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
         } catch (_: Exception) {
             false
         }
@@ -301,6 +335,7 @@ class MonitorService : Service() {
         private const val CHANNEL_ID = "studylock_monitor_channel"
         private const val NOTIFICATION_ID = 1001
         private const val CHECK_INTERVAL_MS = 300L
+        const val ACTION_FORCE_LOCK_NOW = "com.studylock.parental.ACTION_FORCE_LOCK_NOW"
 
         @Volatile
         var activeInstance: MonitorService? = null
@@ -308,6 +343,29 @@ class MonitorService : Service() {
         fun start(context: Context) {
             try {
                 val intent = Intent(context, MonitorService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        fun forceLockNow(context: Context) {
+            ParentSettingsActivity.clearActiveAndLaunching()
+            MainActivity.isVisible = false
+            WhitelistHelper.resetForImmediateLock()
+            PrefsManager(context).lockNow()
+
+            val svc = activeInstance
+            if (svc != null) {
+                svc.executeForceLockNow()
+            }
+            try {
+                val intent = Intent(context, MonitorService::class.java).apply {
+                    action = ACTION_FORCE_LOCK_NOW
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {

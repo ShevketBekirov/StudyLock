@@ -30,15 +30,21 @@ class PrefsManager(context: Context) {
 
     var isControlEnabled: Boolean
         get() = prefs.getBoolean(KEY_CONTROL_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_CONTROL_ENABLED, value).apply()
+        set(value) {
+            prefs.edit().putBoolean(KEY_CONTROL_ENABLED, value).commit()
+        }
 
     var isSettingsProtected: Boolean
         get() = prefs.getBoolean(KEY_SETTINGS_PROTECTED, false)
-        set(value) = prefs.edit().putBoolean(KEY_SETTINGS_PROTECTED, value).apply()
+        set(value) {
+            prefs.edit().putBoolean(KEY_SETTINGS_PROTECTED, value).commit()
+        }
 
     var unlockUntilTimestamp: Long
         get() = prefs.getLong(KEY_UNLOCK_UNTIL, 0L)
-        set(value) = prefs.edit().putLong(KEY_UNLOCK_UNTIL, value).apply()
+        set(value) {
+            prefs.edit().putLong(KEY_UNLOCK_UNTIL, value).commit()
+        }
 
     var enableSwedish: Boolean
         get() = prefs.getBoolean(KEY_ENABLE_SWEDISH, true)
@@ -83,7 +89,7 @@ class PrefsManager(context: Context) {
             .putBoolean(KEY_CONTROL_ENABLED, true)
             .putBoolean(KEY_SETTINGS_PROTECTED, true)
             .putLong(KEY_UNLOCK_UNTIL, until)
-            .apply()
+            .commit()
     }
 
     fun lockNow() {
@@ -91,7 +97,7 @@ class PrefsManager(context: Context) {
             .putBoolean(KEY_CONTROL_ENABLED, true)
             .putBoolean(KEY_SETTINGS_PROTECTED, true)
             .putLong(KEY_UNLOCK_UNTIL, 0L)
-            .apply()
+            .commit()
     }
 
     fun maxAllowedErrors(): Int {

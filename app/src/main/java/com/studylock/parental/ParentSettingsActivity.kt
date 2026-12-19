@@ -1,11 +1,14 @@
 package com.studylock.parental
 
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -20,6 +23,7 @@ class ParentSettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isVisible = true
         binding = ActivityParentSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -85,7 +89,9 @@ class ParentSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnUnlockNow.setOnClickListener {
+            applyCurrentFormValuesQuietly()
             val mins = binding.etUnlockMinutes.text.toString().toIntOrNull() ?: prefs.unlockDurationMinutes
+            clearActiveAndLaunching()
             WhitelistHelper.clearParentBypass()
             prefs.grantUnlockTime(mins)
             MonitorService.start(this)
@@ -98,11 +104,21 @@ class ParentSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnLockNow.setOnClickListener {
-            WhitelistHelper.clearParentBypass()
-            prefs.lockNow()
-            MonitorService.start(this)
-            Toast.makeText(this, "Телефон заблокирован", Toast.LENGTH_SHORT).show()
+            if (!Settings.canDrawOverlays(this) || !hasUsageStatsPermission()) {
+                Toast.makeText(
+                    this,
+                    "Сначала выдайте разрешения «Поверх всех окон» и «Статистика использования» на главном экране StudyLock",
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(Intent(this, MainActivity::class.java))
+                finish()
+                return@setOnClickListener
+            }
+
+            applyCurrentFormValuesQuietly()
+            clearActiveAndLaunching()
             exitToHomeScreen()
+            MonitorService.forceLockNow(applicationContext)
         }
 
         binding.btnOpenSystemSettings.setOnClickListener {
@@ -116,6 +132,7 @@ class ParentSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnExitToHome.setOnClickListener {
+            clearActiveAndLaunching()
             WhitelistHelper.clearParentBypass()
             prefs.isControlEnabled = false
             prefs.isSettingsProtected = true
@@ -140,12 +157,56 @@ class ParentSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnBack.setOnClickListener {
+            clearActiveAndLaunching()
             WhitelistHelper.clearParentBypass()
             finish()
         }
     }
 
+    private fun applyCurrentFormValuesQuietly() {
+        prefs.childAge = selectedAge
+        binding.etUnlockMinutes.text.toString().toIntOrNull()?.takeIf { it in 1..360 }?.let {
+            prefs.unlockDurationMinutes = it
+        }
+        binding.etMaxErrorPercent.text.toString().toIntOrNull()?.takeIf { it in 0..50 }?.let {
+            prefs.maxErrorPercent = it
+        }
+        prefs.tasksPerSession = if (binding.rbTasks10.isChecked) 10 else 5
+        if (binding.cbSwedish.isChecked || binding.cbAddition.isChecked ||
+            binding.cbMultiplication.isChecked || binding.cbEquations.isChecked
+        ) {
+            prefs.enableSwedish = binding.cbSwedish.isChecked
+            prefs.enableAddition = binding.cbAddition.isChecked
+            prefs.enableMultiplication = binding.cbMultiplication.isChecked
+            prefs.enableEquations = binding.cbEquations.isChecked
+        }
+        val newPin = binding.etNewPin.text.toString().trim()
+        if (newPin.length >= 4) {
+            prefs.pinCode = newPin
+        }
+    }
+
+    private fun hasUsageStatsPermission(): Boolean {
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                packageName
+            )
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
     private fun removeProtectionAndUninstall() {
+        clearActiveAndLaunching()
         prefs.isControlEnabled = false
         prefs.isSettingsProtected = false
         WhitelistHelper.grantParentBypass(120_000L)
@@ -167,18 +228,13 @@ class ParentSettingsActivity : AppCompatActivity() {
     }
 
     private fun exitToHomeScreen() {
-        isVisible = false
+        clearActiveAndLaunching()
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         startActivity(homeIntent)
         finishAffinity()
-    }
-
-    companion object {
-        @Volatile
-        var isVisible: Boolean = false
     }
 
     private fun saveSettings() {
@@ -224,14 +280,37 @@ class ParentSettingsActivity : AppCompatActivity() {
 
         prefs.isControlEnabled = binding.switchControlEnabled.isChecked
         prefs.isSettingsProtected = true
+        clearActiveAndLaunching()
         WhitelistHelper.clearParentBypass()
-        MonitorService.start(this)
 
         Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show()
-        if (!prefs.isLockedNow()) {
+        if (prefs.isLockedNow()) {
             exitToHomeScreen()
+            MonitorService.forceLockNow(applicationContext)
         } else {
-            finish()
+            MonitorService.start(this)
+            exitToHomeScreen()
+        }
+    }
+
+    companion object {
+        @Volatile
+        var isVisible: Boolean = false
+
+        @Volatile
+        private var launchingUntil: Long = 0L
+
+        fun markLaunching(durationMs: Long = 3_500L) {
+            launchingUntil = System.currentTimeMillis() + durationMs
+        }
+
+        fun clearActiveAndLaunching() {
+            isVisible = false
+            launchingUntil = 0L
+        }
+
+        fun isActiveOrLaunching(): Boolean {
+            return isVisible || System.currentTimeMillis() < launchingUntil
         }
     }
 }

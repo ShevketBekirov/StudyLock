@@ -22,6 +22,9 @@ object WhitelistHelper {
     var selfUpdateLaunchUntil: Long = 0L
 
     @Volatile
+    var forceLockGraceUntil: Long = 0L
+
+    @Volatile
     var realtimeForegroundPackage: String? = null
 
     @Volatile
@@ -29,6 +32,7 @@ object WhitelistHelper {
 
     fun markAllowedAppLaunched(pkg: String? = null, durationMs: Long = 8_000L) {
         val now = System.currentTimeMillis()
+        forceLockGraceUntil = 0L
         allowedTransitionUntil = now + durationMs
         if (!pkg.isNullOrBlank()) {
             realtimeForegroundPackage = pkg
@@ -41,6 +45,7 @@ object WhitelistHelper {
     }
 
     fun grantParentBypass(durationMs: Long = 120_000L) {
+        forceLockGraceUntil = 0L
         parentBypassUntil = System.currentTimeMillis() + durationMs
     }
 
@@ -54,6 +59,7 @@ object WhitelistHelper {
 
     fun grantSelfUpdateBypass(durationMs: Long = 90_000L) {
         val now = System.currentTimeMillis()
+        forceLockGraceUntil = 0L
         selfUpdateBypassUntil = now + durationMs
         selfUpdateLaunchUntil = now + 8_000L
     }
@@ -66,6 +72,21 @@ object WhitelistHelper {
         return System.currentTimeMillis() < selfUpdateLaunchUntil
     }
 
+    fun isForceLockGraceActive(): Boolean {
+        return System.currentTimeMillis() < forceLockGraceUntil
+    }
+
+    fun resetForImmediateLock() {
+        val now = System.currentTimeMillis()
+        allowedTransitionUntil = 0L
+        parentBypassUntil = 0L
+        selfUpdateBypassUntil = 0L
+        selfUpdateLaunchUntil = 0L
+        forceLockGraceUntil = now + 2_500L
+        realtimeForegroundPackage = "com.studylock.parental"
+        realtimePackageTimestamp = now
+    }
+
     fun onForegroundPackageDetected(context: Context, pkg: String?) {
         if (pkg.isNullOrBlank()) return
         if (isTransientSystemPackage(context, pkg)) return
@@ -74,8 +95,8 @@ object WhitelistHelper {
     }
 
     // Transient system overlays / keyboards that must NOT overwrite which app is currently open
+    // NOTE: com.studylock.parental MUST NOT be here, otherwise opening StudyLock from WhatsApp/Settings keeps stale foreground state!
     private val staticTransientPackages = setOf(
-        "com.studylock.parental",
         "com.android.systemui",
         "com.miui.systemui",
         "com.google.android.inputmethod.latin",
