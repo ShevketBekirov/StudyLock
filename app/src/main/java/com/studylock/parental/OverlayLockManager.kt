@@ -384,27 +384,13 @@ class OverlayLockManager(private val serviceContext: Context) {
                     hide()
                     Toast.makeText(
                         serviceContext,
-                        "Доступ к Настройкам открыт на 2 минуты",
+                        "Доступ к Настройкам и установке открыт на 2 минуты",
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    // Open ParentSettingsActivity without granting a 2-minute Settings bypass
+                    // From TASKS_LOCK: let parent choose instant unlock into the app OR open ParentSettingsActivity
                     pinOpenedFromTasks = false
-                    ParentSettingsActivity.markLaunching()
-                    hide()
-                    if (!launchActivityFromOverlay(
-                            Intent(serviceContext, ParentSettingsActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                            }
-                        )
-                    ) {
-                        Toast.makeText(
-                            serviceContext,
-                            "Откройте StudyLock с главного экрана для входа в настройки",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        showTasksLock()
-                    }
+                    showParentPinSuccessOptions(b)
                 }
             } else {
                 currentPinInput = ""
@@ -423,6 +409,64 @@ class OverlayLockManager(private val serviceContext: Context) {
                 b.panelBottomBar.visibility = View.VISIBLE
                 renderCurrentTask()
             }
+        }
+    }
+
+    private fun showParentPinSuccessOptions(b: ViewOverlayLockBinding) {
+        b.panelPinEntry.visibility = View.GONE
+        b.panelTasks.visibility = View.GONE
+        b.panelErrors.visibility = View.VISIBLE
+        b.panelBottomBar.visibility = View.GONE
+
+        b.tvErrorsTitle.text = "Доступ родителя подтверждён"
+        b.tvErrorsTitle.setTextColor(Color.parseColor("#1565C0"))
+        b.tvErrorsMessage.text =
+            "Нажмите «Разблокировать на ${prefs.unlockDurationMinutes} мин», чтобы сразу открыть приложение, или перейдите в Настройки."
+        b.btnRetryTasks.text = "Разблокировать на ${prefs.unlockDurationMinutes} мин"
+        b.btnRetryTasks.setOnClickListener {
+            tasks = emptyList()
+            currentIndex = 0
+            prefs.grantUnlockTime(prefs.unlockDurationMinutes)
+            hide()
+            Toast.makeText(
+                serviceContext,
+                "Разблокировано на ${prefs.unlockDurationMinutes} мин",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        // Also allow tapping "Настройки" via tvErrorsMessage or button? Let's use btnUpdateBanner as secondary button or btnOverlayParent!
+        b.panelBottomBar.visibility = View.VISIBLE
+        b.btnOverlayParent.text = "Настройки"
+        b.btnOverlayParent.setOnClickListener {
+            resetRetryAndParentButtons(b)
+            ParentSettingsActivity.markLaunching()
+            hide()
+            launchActivityFromOverlay(
+                Intent(serviceContext, ParentSettingsActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+            )
+        }
+    }
+
+    private fun resetRetryAndParentButtons(b: ViewOverlayLockBinding) {
+        b.tvErrorsTitle.setTextColor(Color.parseColor("#C62828"))
+        b.btnRetryTasks.text = "Начать новую серию"
+        b.btnRetryTasks.setOnClickListener {
+            startNewSession()
+        }
+        b.btnOverlayParent.text = "Родитель"
+        b.btnOverlayParent.setOnClickListener {
+            pinOpenedFromTasks = true
+            currentPinInput = ""
+            updatePinDisplay()
+            b.panelTasks.visibility = View.GONE
+            b.panelErrors.visibility = View.GONE
+            b.panelPinEntry.visibility = View.VISIBLE
+            b.tvPinTitle.text = "Вход для родителя"
+            b.tvPinSubtitle.text = "Введите ПИН-код для разблокировки или настроек"
+            b.btnPinCancelOrHome.text = "Отмена"
         }
     }
 
@@ -518,6 +562,7 @@ class OverlayLockManager(private val serviceContext: Context) {
         errorCount = 0
         isTransitioning = false
         pinOpenedFromTasks = false
+        resetRetryAndParentButtons(b)
 
         b.panelPinEntry.visibility = View.GONE
         b.panelErrors.visibility = View.GONE
