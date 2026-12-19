@@ -119,7 +119,7 @@ class OverlayLockManager(private val serviceContext: Context) {
         currentPinInput = ""
         updatePinDisplay()
 
-        b.tvOverlayHeader.text = "Защита от удаления и изменения настроек"
+        b.tvOverlayHeader.text = "Защита установки, удаления и настроек"
         b.tvOverlayProgress.text = "Доступ только по ПИН-коду родителя"
         b.overlayProgressBar.max = 1
         b.overlayProgressBar.progress = 1
@@ -129,9 +129,9 @@ class OverlayLockManager(private val serviceContext: Context) {
         b.panelPinEntry.visibility = View.VISIBLE
         b.panelBottomBar.visibility = View.GONE
 
-        b.tvPinTitle.text = "Настройки и удаление защищены"
+        b.tvPinTitle.text = "Установка и настройки защищены"
         b.tvPinSubtitle.text =
-            "Для входа в Настройки телефона или удаления приложения введите ПИН-код родителя."
+            "Устанавливать или удалять приложения и менять настройки может только родитель. Введите ПИН-код."
         b.btnPinCancelOrHome.text = "Вернуться на главный экран"
 
         refreshUpdateBanner()
@@ -273,6 +273,8 @@ class OverlayLockManager(private val serviceContext: Context) {
             b.panelTasks.visibility = View.VISIBLE
             b.panelBottomBar.visibility = View.VISIBLE
             renderCurrentTask()
+        } else {
+            sendUserToHomeScreen()
         }
     }
 
@@ -430,6 +432,10 @@ class OverlayLockManager(private val serviceContext: Context) {
     }
 
     private fun setupBottomButtons(b: ViewOverlayLockBinding) {
+        b.btnOverlayHome.setOnClickListener {
+            sendUserToHomeScreen()
+        }
+
         b.btnOverlayCall.setOnClickListener {
             val dialIntent = Intent(Intent.ACTION_DIAL).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -449,7 +455,7 @@ class OverlayLockManager(private val serviceContext: Context) {
             val launchIntent = waPkg?.let { serviceContext.packageManager.getLaunchIntentForPackage(it) }
             if (waPkg != null && launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                WhitelistHelper.markAllowedAppLaunched(waPkg, 8_000L)
+                WhitelistHelper.markAllowedAppLaunched(waPkg, 3_500L)
                 hide()
                 if (!launchActivityFromOverlay(launchIntent)) {
                     showTasksLock()
@@ -473,22 +479,17 @@ class OverlayLockManager(private val serviceContext: Context) {
     }
 
     private fun sendUserToHomeScreen() {
-        val sentByAcc = AppLockAccessibilityService.performHome()
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val homePkg = homeIntent.resolveActivity(serviceContext.packageManager)?.packageName
+            ?: "com.miui.home"
+        WhitelistHelper.markAllowedAppLaunched(homePkg, 2_000L)
+        hide()
+        val sentByAcc = AppLockAccessibilityService.performHome()
         if (!sentByAcc) {
             launchActivityFromOverlay(homeIntent)
-        }
-        if (!homePkg.isNullOrBlank()) {
-            WhitelistHelper.onForegroundPackageDetected(serviceContext, homePkg)
-        }
-        if (!prefs.isLockedNow()) {
-            hide()
-        } else {
-            showTasksLock()
         }
     }
 

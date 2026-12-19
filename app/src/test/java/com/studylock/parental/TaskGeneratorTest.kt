@@ -50,15 +50,19 @@ class TaskGeneratorTest {
         WhitelistHelper.selfUpdateBypassUntil = 0L
         assertTrue(WhitelistHelper.isProtectedAdminPackage("com.android.settings"))
         assertTrue(WhitelistHelper.isProtectedAdminPackage("com.miui.securitycenter"))
+        assertTrue(WhitelistHelper.isProtectedAdminPackage("com.android.vending"))
+        assertTrue(WhitelistHelper.isProtectedAdminPackage("com.xiaomi.mipicks"))
         assertTrue(WhitelistHelper.isProtectedAdminPackage("com.google.android.packageinstaller"))
         assertTrue(WhitelistHelper.isProtectedAdminPackage("com.miui.global.packageinstaller"))
 
-        // During GitHub self-update, ONLY packageinstaller is allowed; Settings & MIUI Security stay blocked!
+        // During GitHub self-update, ONLY packageinstaller is allowed; Settings, Stores & MIUI Security stay blocked!
         WhitelistHelper.grantSelfUpdateBypass(60_000L)
         assertFalse(WhitelistHelper.isProtectedAdminPackage("com.google.android.packageinstaller"))
         assertFalse(WhitelistHelper.isProtectedAdminPackage("com.miui.global.packageinstaller"))
         assertTrue(WhitelistHelper.isProtectedAdminPackage("com.android.settings"))
         assertTrue(WhitelistHelper.isProtectedAdminPackage("com.miui.securitycenter"))
+        assertTrue(WhitelistHelper.isProtectedAdminPackage("com.android.vending"))
+        assertTrue(WhitelistHelper.isProtectedAdminPackage("com.xiaomi.mipicks"))
         WhitelistHelper.selfUpdateBypassUntil = 0L
     }
 }

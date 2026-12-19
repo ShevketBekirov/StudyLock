@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 
@@ -105,15 +106,14 @@ object WhitelistHelper {
         if (pkg == context.packageName && MonitorService.isOverlayCurrentlyShowing()) return
         realtimeForegroundPackage = pkg
         realtimePackageTimestamp = System.currentTimeMillis()
-        // As soon as the user exits to another app (like Home launcher), end any launch grace period immediately
         if (isInAllowedTransition() && !isPackageAllowedDuringLock(context, pkg, previousAllowedApp = true)) {
             clearAllowedTransition()
         }
     }
 
     // Transient system overlays / keyboards that must NOT overwrite which app is currently open
-    // NOTE: com.studylock.parental MUST NOT be here, otherwise opening StudyLock from WhatsApp/Settings keeps stale foreground state!
     private val staticTransientPackages = setOf(
+        "android.systemui",
         "com.android.systemui",
         "com.miui.systemui",
         "com.google.android.inputmethod.latin",
@@ -126,12 +126,12 @@ object WhitelistHelper {
         "android"
     )
 
-    // ONLY Calls/Dialer and WhatsApp are allowed when phone is locked
+    // Always allowed without tasks: Home Launcher, WhatsApp, Calls/Dialer, SMS/Messages
     private val staticAllowedDuringLockPackages = setOf(
         // WhatsApp
         "com.whatsapp",
         "com.whatsapp.w4b",
-        // Phone / Dialer / InCallUI / Contacts across OEMs (including Xiaomi/Poco HyperOS)
+        // Calls / Dialer / InCallUI / Contacts
         "com.android.dialer",
         "com.google.android.dialer",
         "com.samsung.android.dialer",
@@ -148,7 +148,23 @@ object WhitelistHelper {
         "com.oppo.dialer",
         "com.vivo.dialer",
         "com.huawei.contacts",
-        "com.android.emergency"
+        "com.android.emergency",
+        // SMS / Messages
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        "com.miui.mms",
+        "com.samsung.android.messaging",
+        "com.oneplus.mms",
+        "com.sonyericsson.conversations",
+        // Common Home Launchers (so user stays on Home screen and tasks trigger when opening other apps)
+        "com.miui.home",
+        "com.mi.android.globallauncher",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "com.google.android.apps.nexuslauncher",
+        "com.sec.android.app.launcher",
+        "com.oppo.launcher",
+        "com.huawei.android.launcher"
     )
 
     private val permissionDialogPackages = setOf(
@@ -164,16 +180,25 @@ object WhitelistHelper {
         "com.miui.global.packageinstaller"
     )
 
-    // Protected system apps blocked with Parent PIN BOTH during lock AND during 1-hour unlock
+    // Protected system apps & App Stores blocked with Parent PIN BOTH during lock AND during 1-hour unlock
     val protectedAdminPackages = setOf(
+        // Settings & MIUI Security
         "com.android.settings",
         "com.miui.securitycenter",
         "com.miui.securityadd",
         "com.miui.cleanmaster",
+        // Package Installers (installing APKs & uninstalling apps)
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
         "com.miui.packageinstaller",
-        "com.miui.global.packageinstaller"
+        "com.miui.global.packageinstaller",
+        // App Stores (installing new apps requires Parent PIN)
+        "com.android.vending",
+        "com.xiaomi.mipicks",
+        "com.xiaomi.market",
+        "com.sec.android.app.samsungapps",
+        "com.huawei.appmarket",
+        "ru.vk.store"
     )
 
     fun isTransientSystemPackage(context: Context, packageName: String?): Boolean {
@@ -191,16 +216,26 @@ object WhitelistHelper {
 
     fun getAllowedDuringLockPackages(context: Context): Set<String> {
         val allowed = staticAllowedDuringLockPackages.toMutableSet()
+
+        // Default Dialer
         try {
             val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
             telecom?.defaultDialerPackage?.let { allowed.add(it) }
         } catch (_: Exception) {
         }
 
+        // Default SMS app
+        try {
+            Telephony.Sms.getDefaultSmsPackage(context)?.let { allowed.add(it) }
+        } catch (_: Exception) {
+        }
+
         val intents = listOf(
             Intent(Intent.ACTION_DIAL),
             Intent(Intent.ACTION_CALL),
-            Intent(Intent.ACTION_VIEW, Uri.parse("tel:123"))
+            Intent(Intent.ACTION_VIEW, Uri.parse("tel:123")),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:123")),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         )
         for (intent in intents) {
             try {
@@ -240,7 +275,6 @@ object WhitelistHelper {
     fun isProtectedAdminPackage(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         if (isPackageInstaller(packageName) && isSelfUpdateBypassActive()) {
-            // Allow only PackageInstaller during verified GitHub self-update
             return false
         }
         return protectedAdminPackages.contains(packageName)
