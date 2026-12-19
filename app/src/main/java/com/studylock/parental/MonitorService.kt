@@ -178,7 +178,7 @@ class MonitorService : Service() {
         }
 
         // Phone is locked: allow incoming/active carrier phone calls, WhatsApp, and Dialer
-        if (isCarrierPhoneCallActive() || WhitelistHelper.isInAllowedTransition()) {
+        if (isCarrierPhoneCallActive()) {
             previousWasAllowedDuringLock = true
             overlayLockManager.hide()
             return
@@ -193,7 +193,11 @@ class MonitorService : Service() {
         if (allowedNow) {
             previousWasAllowedDuringLock = true
             overlayLockManager.hide()
+        } else if (WhitelistHelper.isInAllowedTransition() && currentPkg == WhitelistHelper.pendingAllowedPackage) {
+            previousWasAllowedDuringLock = true
+            overlayLockManager.hide()
         } else {
+            WhitelistHelper.clearAllowedTransition()
             previousWasAllowedDuringLock = false
             if (MainActivity.isVisible && WhitelistHelper.isParentBypassActive()) {
                 overlayLockManager.hide()

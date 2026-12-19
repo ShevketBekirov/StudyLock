@@ -438,7 +438,7 @@ class OverlayLockManager(private val serviceContext: Context) {
             }
             val resolvedPkg = dialIntent.resolveActivity(serviceContext.packageManager)?.packageName
                 ?: "com.google.android.dialer"
-            WhitelistHelper.markAllowedAppLaunched(resolvedPkg, 8_000L)
+            WhitelistHelper.markAllowedAppLaunched(resolvedPkg, 3_500L)
             hide()
             if (!launchActivityFromOverlay(dialIntent)) {
                 Toast.makeText(serviceContext, "Приложение Звонки не найдено", Toast.LENGTH_SHORT).show()

@@ -30,9 +30,13 @@ object WhitelistHelper {
     @Volatile
     var realtimePackageTimestamp: Long = 0L
 
-    fun markAllowedAppLaunched(pkg: String? = null, durationMs: Long = 8_000L) {
+    @Volatile
+    var pendingAllowedPackage: String? = null
+
+    fun markAllowedAppLaunched(pkg: String? = null, durationMs: Long = 3_500L) {
         val now = System.currentTimeMillis()
         forceLockGraceUntil = 0L
+        pendingAllowedPackage = pkg
         allowedTransitionUntil = now + durationMs
         if (!pkg.isNullOrBlank()) {
             realtimeForegroundPackage = pkg
@@ -44,8 +48,14 @@ object WhitelistHelper {
         return System.currentTimeMillis() < allowedTransitionUntil
     }
 
+    fun clearAllowedTransition() {
+        allowedTransitionUntil = 0L
+        pendingAllowedPackage = null
+    }
+
     fun grantParentBypass(durationMs: Long = 120_000L) {
         forceLockGraceUntil = 0L
+        clearAllowedTransition()
         parentBypassUntil = System.currentTimeMillis() + durationMs
     }
 
@@ -60,6 +70,7 @@ object WhitelistHelper {
     fun grantSelfUpdateBypass(durationMs: Long = 90_000L) {
         val now = System.currentTimeMillis()
         forceLockGraceUntil = 0L
+        clearAllowedTransition()
         selfUpdateBypassUntil = now + durationMs
         selfUpdateLaunchUntil = now + 8_000L
     }
@@ -79,6 +90,7 @@ object WhitelistHelper {
     fun resetForImmediateLock() {
         val now = System.currentTimeMillis()
         allowedTransitionUntil = 0L
+        pendingAllowedPackage = null
         parentBypassUntil = 0L
         selfUpdateBypassUntil = 0L
         selfUpdateLaunchUntil = 0L
@@ -92,6 +104,10 @@ object WhitelistHelper {
         if (isTransientSystemPackage(context, pkg)) return
         realtimeForegroundPackage = pkg
         realtimePackageTimestamp = System.currentTimeMillis()
+        // As soon as the user exits to another app (like Home launcher), end any launch grace period immediately
+        if (isInAllowedTransition() && !isPackageAllowedDuringLock(context, pkg, previousAllowedApp = true)) {
+            clearAllowedTransition()
+        }
     }
 
     // Transient system overlays / keyboards that must NOT overwrite which app is currently open
